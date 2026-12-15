@@ -1,0 +1,388 @@
+/* Shared controls and spacing. Keep ranges/file inputs out of text-field rules. */
+:root {
+  --control-height: 42px;
+  --control-radius: 9px;
+  --control-bg: #151f19;
+  --control-hover: #354c3e;
+  --on-accent: #14251b;
+}
+:root[data-theme='light'] {
+  --control-bg: #fbfcfa;
+  --control-hover: #91aa96;
+  --on-accent: #fff;
+}
+.ui-input,
+.ui-select-trigger {
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--control-height);
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--control-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  transition:
+    border-color 120ms,
+    box-shadow 120ms,
+    background 120ms;
+  outline: none;
+  box-shadow: none;
+}
+.field .ui-input {
+  height: var(--control-height);
+  padding: 0 12px;
+  font-size: 12px;
+  background: var(--control-bg);
+}
+.ui-input::placeholder {
+  color: var(--subtle);
+  opacity: 1;
+}
+.ui-input:hover:not(:disabled),
+.ui-select-trigger:hover:not(:disabled) {
+  border-color: var(--control-hover);
+}
+.ui-input:focus-visible,
+.ui-select-trigger:focus-visible,
+.ui-select-trigger[aria-expanded='true'] {
+  border-color: var(--green);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--green) 18%, transparent);
+}
+.ui-input:disabled,
+.ui-select-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.ui-input[type='number'] {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.ui-input::-webkit-inner-spin-button,
+.ui-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.ui-input[type='date'] {
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.ui-input::-webkit-datetime-edit {
+  padding: 0;
+}
+.ui-input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  opacity: 0.65;
+  margin: 0;
+  padding: 0;
+  width: 16px;
+  height: 16px;
+}
+.ui-select {
+  display: block;
+  position: relative;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+}
+.ui-select-native {
+  display: none !important;
+}
+.ui-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.ui-select-value {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ui-select-value.is-placeholder {
+  color: var(--muted);
+}
+.ui-select-chevron {
+  flex: 0 0 16px;
+  color: var(--muted);
+  transition: transform 120ms;
+}
+.ui-select-trigger[aria-expanded='true'] .ui-select-chevron {
+  transform: rotate(180deg);
+}
+.ui-select-menu {
+  position: fixed;
+  z-index: 1000;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--panel);
+  box-shadow: 0 12px 36px #0003;
+  font-size: 12px;
+  line-height: 18px;
+}
+.ui-select-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 9px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.ui-select-option svg {
+  flex: 0 0 15px;
+  color: var(--green);
+}
+.ui-select-option.is-active {
+  background: var(--green-bg);
+}
+.ui-select-option[aria-selected='true'] {
+  color: var(--green);
+  font-weight: 600;
+}
+.ui-select-option[aria-disabled='true'] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--muted);
+}
+.field > .ui-select {
+  align-self: end;
+}
+.finance-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 20px 16px;
+  align-items: end;
+}
+.form-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 20px;
+}
+.form-panel > p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+}
+.form-panel > button {
+  align-self: flex-start;
+}
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.panel {
+  padding: 24px;
+  margin-bottom: 16px;
+}
+.panel > h3 {
+  margin-bottom: 16px;
+}
+.form-panel > h3,
+.panel-head h3 {
+  margin-bottom: 0;
+}
+.panel-head {
+  margin-bottom: 20px;
+}
+.panel > p {
+  line-height: 1.6;
+}
+.two-col,
+.dashboard-grid {
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.two-col > .panel,
+.dashboard-grid > .panel {
+  margin-bottom: 0;
+}
+.primary-btn,
+.secondary-btn {
+  min-height: 40px;
+  padding: 10px 16px;
+  line-height: 18px;
+}
+.primary-btn {
+  color: var(--on-accent);
+}
+button:focus-visible,
+input[type='range']:focus-visible,
+.upload-btn:focus-within {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.finance-summary {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 20px;
+}
+.finance-summary > div {
+  min-width: 0;
+  padding: 22px 24px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.finance-summary > div:nth-child(3n) {
+  border-right: 0;
+}
+.finance-summary > div:nth-child(n + 4) {
+  border-bottom: 0;
+}
+.finance-summary small {
+  font-size: 10px;
+  line-height: 16px;
+  letter-spacing: 0.5px;
+}
+.finance-summary strong {
+  font-family: inherit;
+  font-size: 26px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0 0;
+  line-height: 32px;
+}
+.table-panel {
+  overflow-x: auto;
+}
+.table-panel > .ui-input {
+  margin-bottom: 16px;
+  max-width: 400px;
+}
+.panel table {
+  min-width: 560px;
+}
+.panel td .ui-select {
+  min-width: 150px;
+}
+.table-select {
+  background: none;
+  padding: 0;
+  border: 0;
+}
+.inline-form {
+  display: grid;
+  grid-template-columns: 100px minmax(160px, 0.8fr) minmax(180px, 1.4fr) auto;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 20px;
+}
+.inline-form input:first-child {
+  max-width: none;
+}
+.level-panel > .ui-select {
+  width: 140px;
+  flex-shrink: 0;
+}
+.modal {
+  width: min(520px, 100%);
+}
+.modal-body {
+  padding: 24px;
+  gap: 20px;
+}
+.modal-head,
+.modal-foot {
+  padding: 20px 24px;
+  gap: 12px;
+}
+.modal-foot {
+  flex-wrap: wrap;
+}
+.skill-row input[type='range'],
+.progress-edit input[type='range'] {
+  padding: 0;
+  height: 18px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  cursor: pointer;
+}
+.panel pre {
+  white-space: pre-wrap;
+  max-height: 300px;
+  overflow: auto;
+}
+.hint-box {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 1100px) {
+  .inline-form {
+    grid-template-columns: 100px minmax(0, 1fr);
+  }
+  .inline-form > .ui-input:last-of-type {
+    grid-column: 1 / -1;
+  }
+  .inline-form > button {
+    justify-self: start;
+  }
+}
+@media (max-width: 760px) {
+  .panel {
+    padding: 20px;
+  }
+  .finance-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .finance-summary > div {
+    padding: 18px;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+  }
+  .finance-summary > div:nth-child(3n) {
+    border-right: 1px solid var(--line);
+  }
+  .finance-summary > div:nth-child(2n) {
+    border-right: 0;
+  }
+  .finance-summary > div:nth-child(4) {
+    border-bottom: 1px solid var(--line);
+  }
+  .finance-summary > div:nth-child(n + 5) {
+    border-bottom: 0;
+  }
+  .finance-summary strong {
+    font-size: 22px;
+  }
+  .inline-form > * {
+    min-width: 0;
+  }
+  .modal-body {
+    padding: 20px;
+  }
+  .modal-head,
+  .modal-foot {
+    padding: 16px 20px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-input,
+  .ui-select-trigger,
+  .ui-select-chevron {
+    transition: none;
+  }
+}

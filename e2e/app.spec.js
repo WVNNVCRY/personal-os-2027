@@ -1,3 +1,4 @@
+import { choose } from './helpers';
 import { test, expect } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
@@ -35,17 +36,31 @@ async function operation(
   { type, title, amount, accountName, debtName, ...components },
 ) {
   const f = form(page, 'Новая операция');
-  await f.getByLabel('Тип', { exact: true }).selectOption(type);
+  await choose(
+    page,
+    f.getByRole('combobox', { name: 'Тип', exact: true }),
+    {
+      expense: 'Расход',
+      income: 'Доход',
+      purchase: 'Покупка по кредитке',
+      interest: 'Фактические проценты',
+      repayment: 'Погашение',
+    }[type],
+  );
   await f.getByLabel('Описание').fill(title);
   await f.getByLabel('Сумма', { exact: true }).fill(amount);
   if (accountName)
-    await f
-      .getByLabel('Счёт', { exact: true })
-      .selectOption({ label: `${accountName} · USD` });
+    await choose(
+      page,
+      f.getByRole('combobox', { name: 'Счёт', exact: true }),
+      `${accountName} · USD`,
+    );
   if (debtName)
-    await f
-      .getByLabel('Долг', { exact: true })
-      .selectOption({ label: `${debtName} · USD` });
+    await choose(
+      page,
+      f.getByRole('combobox', { name: 'Долг', exact: true }),
+      `${debtName} · USD`,
+    );
   for (const [name, value] of Object.entries(components))
     await f.locator(`[name="${name}"]`).fill(value);
   await f.getByRole('button', { name: 'Сохранить операцию' }).click();
@@ -211,9 +226,11 @@ test('manual FX values a foreign account and preserves historical expense', asyn
   await account(page, 'Euro account', '100', 'EUR');
   await expect(card(page, 'Активы')).toHaveText('$125.00');
   const f = form(page, 'Новая операция');
-  await f
-    .getByLabel('Счёт', { exact: true })
-    .selectOption({ label: 'Euro account · EUR' });
+  await choose(
+    page,
+    f.getByRole('combobox', { name: 'Счёт', exact: true }),
+    'Euro account · EUR',
+  );
   await operation(page, {
     type: 'expense',
     title: 'Euro purchase',

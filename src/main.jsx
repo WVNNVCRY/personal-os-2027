@@ -1,3 +1,5 @@
+import Select from './components/Select';
+import Input from './components/Input';
 import React, { useEffect, useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
@@ -43,6 +45,7 @@ import {
   Bar,
 } from 'recharts';
 import './style.css';
+import './components/controls.css';
 import FinanceV2 from './finance/Finance';
 import { initialize, snapshot, mutate } from './finance/store';
 import { balances, usd, migrate } from './finance/core';
@@ -1119,7 +1122,8 @@ function English({ data, update }) {
             уроков.
           </p>
         </div>
-        <select
+        <Select
+          aria-label="Уровень английского"
           value={data.englishLevel || 'A1'}
           onChange={(e) => update('englishLevel', e.target.value)}
         >
@@ -1127,7 +1131,7 @@ function English({ data, update }) {
           <option>A2</option>
           <option>B1</option>
           <option>B2</option>
-        </select>
+        </Select>
       </div>
       <div className="panel">
         <div className="panel-head">
@@ -1165,7 +1169,8 @@ function English({ data, update }) {
           </div>
         </div>
         <div className="inline-form">
-          <input
+          <Input
+            aria-label="Часы занятий"
             placeholder="Часы"
             type="number"
             min="0"
@@ -1173,12 +1178,17 @@ function English({ data, update }) {
             value={hours}
             onChange={(e) => setHours(e.target.value)}
           />
-          <select value={skill} onChange={(e) => setSkill(e.target.value)}>
+          <Select
+            aria-label="Навык"
+            value={skill}
+            onChange={(e) => setSkill(e.target.value)}
+          >
             {skills.map((s) => (
               <option key={s}>{s}</option>
             ))}
-          </select>
-          <input
+          </Select>
+          <Input
+            aria-label="Тема занятия"
             placeholder="Что изучал?"
             value={note}
             onChange={(e) => setNote(e.target.value)}
@@ -1308,8 +1318,9 @@ function Reading({ data, update, openModal }) {
                   <td>{b.author}</td>
                   <td>{b.month}</td>
                   <td>
-                    <select
+                    <Select
                       className="table-select"
+                      aria-label={`Статус книги ${b.title}`}
                       value={b.status}
                       onChange={(e) =>
                         update(
@@ -1325,7 +1336,7 @@ function Reading({ data, update, openModal }) {
                       <option>В планах</option>
                       <option>Читаю</option>
                       <option>Прочитана</option>
-                    </select>
+                    </Select>
                   </td>
                   <td>{b.rating || '—'}</td>
                   <td>{b.note}</td>
@@ -1660,7 +1671,7 @@ function Modal({ modal, close, data, update, notify }) {
   const field = (key, label, type = 'text', placeholder = '') => (
     <label className="field">
       {label}
-      <input
+      <Input
         type={type}
         placeholder={placeholder}
         value={v[key] ?? ''}
@@ -1746,9 +1757,14 @@ function Modal({ modal, close, data, update, notify }) {
       className="modal-backdrop"
       onMouseDown={(e) => e.target === e.currentTarget && close()}
     >
-      <div className="modal">
+      <div
+        className="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="modal-title"
+      >
         <div className="modal-head">
-          <h3>{titles[modal.type]}</h3>
+          <h3 id="modal-title">{titles[modal.type]}</h3>
           <button className="icon-btn" onClick={close}>
             <X size={18} />
           </button>
@@ -1763,18 +1779,20 @@ function Modal({ modal, close, data, update, notify }) {
               {field('deadline', 'Срок', 'date')}
               <label className="field">
                 Приоритет
-                <select
+                <Select
+                  aria-label="Приоритет"
                   value={v.priority || 'Средний'}
                   onChange={(e) => setV({ ...v, priority: e.target.value })}
                 >
                   <option>Высокий</option>
                   <option>Средний</option>
                   <option>Низкий</option>
-                </select>
+                </Select>
               </label>
               <label className="field">
                 Статус
-                <select
+                <Select
+                  aria-label="Статус"
                   value={v.status || 'Не начато'}
                   onChange={(e) => setV({ ...v, status: e.target.value })}
                 >
@@ -1782,7 +1800,7 @@ function Modal({ modal, close, data, update, notify }) {
                   <option>В процессе</option>
                   <option>На паузе</option>
                   <option>Выполнено</option>
-                </select>
+                </Select>
               </label>
               {field('progress', 'Прогресс, %', 'number')}
             </>
@@ -1794,14 +1812,15 @@ function Modal({ modal, close, data, update, notify }) {
               {field('date', 'Срок', 'date')}
               <label className="field">
                 Приоритет
-                <select
+                <Select
+                  aria-label="Приоритет"
                   value={v.priority || 'Обычный'}
                   onChange={(e) => setV({ ...v, priority: e.target.value })}
                 >
                   <option>Обычный</option>
                   <option>Высокий</option>
                   <option>Низкий</option>
-                </select>
+                </Select>
               </label>
             </>
           )}
@@ -1819,7 +1838,8 @@ function Modal({ modal, close, data, update, notify }) {
               {field('amount', 'Сумма, USD', 'number')}
               <label className="field">
                 Тип
-                <select
+                <Select
+                  aria-label={modal.type === 'run' ? 'Тип тренировки' : 'Тип'}
                   value={v.kind || 'Расход'}
                   onChange={(e) => setV({ ...v, kind: e.target.value })}
                 >
@@ -1827,7 +1847,7 @@ function Modal({ modal, close, data, update, notify }) {
                   <option>Доход</option>
                   <option>Погашение долга</option>
                   <option>Накопление</option>
-                </select>
+                </Select>
               </label>
               {field('category', 'Категория')}
               {field('date', 'Дата', 'date')}
@@ -1837,7 +1857,8 @@ function Modal({ modal, close, data, update, notify }) {
             <>
               <label className="field">
                 Тип тренировки
-                <select
+                <Select
+                  aria-label={modal.type === 'run' ? 'Тип тренировки' : 'Тип'}
                   value={v.kind || 'Бег'}
                   onChange={(e) => setV({ ...v, kind: e.target.value })}
                 >
@@ -1845,7 +1866,7 @@ function Modal({ modal, close, data, update, notify }) {
                   <option>Силовая</option>
                   <option>Мобильность</option>
                   <option>Другое</option>
-                </select>
+                </Select>
               </label>
               {field('date', 'Дата', 'date')}
               {field('km', 'Дистанция, км', 'number')}
@@ -1870,14 +1891,15 @@ function Modal({ modal, close, data, update, notify }) {
               {field('enjoy', 'Удовольствие от 1 до 10', 'number')}
               <label className="field">
                 Хочу продолжать?
-                <select
+                <Select
+                  aria-label="Хочу продолжать?"
                   value={v.continue || 'Пока не знаю'}
                   onChange={(e) => setV({ ...v, continue: e.target.value })}
                 >
                   <option>Да</option>
                   <option>Нет</option>
                   <option>Пока не знаю</option>
-                </select>
+                </Select>
               </label>
               {field('result', 'Что получилось?')}
             </>

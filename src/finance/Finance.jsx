@@ -1,3 +1,5 @@
+import Select from '../components/Select';
+import Input from '../components/Input';
 import React, { useState } from 'react';
 import { add, balances, id, minor, minimum, usd } from './core';
 import { mutate } from './store';
@@ -45,19 +47,22 @@ export default function Finance({ state: s, onChange }) {
     }
   };
   const select = (name, items) => (
-    <select aria-label="Выбор" name={name} required>
-      <option value="">Выберите</option>
-      {items.map((a) => (
-        <option key={a.id} value={a.id}>
-          {a.name} · {a.currency}
-        </option>
-      ))}
-    </select>
+    <label className="field">
+      Долг
+      <Select aria-label="Долг" name={name} required>
+        <option value="">Выберите</option>
+        {items.map((a) => (
+          <option key={a.id} value={a.id}>
+            {a.name} · {a.currency}
+          </option>
+        ))}
+      </Select>
+    </label>
   );
   const field = (name, title, type = 'text', value) => (
     <label className="field" key={name}>
       {title}
-      <input name={name} type={type} defaultValue={value} required />
+      <Input name={name} type={type} defaultValue={value} required />
     </label>
   );
   const assets = Object.entries(b.accounts).reduce(
@@ -119,7 +124,7 @@ export default function Finance({ state: s, onChange }) {
       )}
       <div className="two-col">
         <form
-          className="panel"
+          className="panel form-panel"
           onSubmit={submit((x, f) => {
             if (!/^[A-Z]{3}$/.test(f.currency))
               throw Error('Валюта: три заглавные буквы');
@@ -133,8 +138,10 @@ export default function Finance({ state: s, onChange }) {
             1 единица валюты = USD. Исторический USD операции фиксируется при
             записи.
           </p>
-          {field('currency', 'Код валюты', 'text', 'EUR')}
-          {field('rate', 'Курс в USD', 'text', '1.1')}
+          <div className="finance-fields">
+            {field('currency', 'Код валюты', 'text', 'EUR')}
+            {field('rate', 'Курс в USD', 'text', '1.1')}
+          </div>
           <button className="primary-btn">Сохранить курс</button>
           <p>
             {Object.entries(s.rates)
@@ -143,7 +150,7 @@ export default function Finance({ state: s, onChange }) {
           </p>
         </form>
         <form
-          className="panel"
+          className="panel form-panel"
           onSubmit={submit((x, f) => {
             const a = {
               id: id(),
@@ -161,22 +168,27 @@ export default function Finance({ state: s, onChange }) {
           })}
         >
           <h3>Добавить счёт</h3>
-          {field('name', 'Название')}
-          {field('currency', 'Валюта', 'text', 'USD')}
-          <select aria-label="Тип" name="type">
-            <option>Дебетовая карта</option>
-            <option>Наличные</option>
-            <option>Банковский счёт</option>
-            <option>Накопительный счёт</option>
-            <option>Кошелёк</option>
-          </select>
-          {field('balance', 'Начальный остаток', 'text', '0')}
-          {field(
-            'date',
-            'Дата остатка',
-            'date',
-            new Date().toLocaleDateString('en-CA'),
-          )}
+          <div className="finance-fields">
+            {field('name', 'Название')}
+            {field('currency', 'Валюта', 'text', 'USD')}
+            <label className="field">
+              Тип счёта
+              <Select aria-label="Тип" name="type">
+                <option>Дебетовая карта</option>
+                <option>Наличные</option>
+                <option>Банковский счёт</option>
+                <option>Накопительный счёт</option>
+                <option>Кошелёк</option>
+              </Select>
+            </label>
+            {field('balance', 'Начальный остаток', 'text', '0')}
+            {field(
+              'date',
+              'Дата остатка',
+              'date',
+              new Date().toLocaleDateString('en-CA'),
+            )}
+          </div>
           <button className="primary-btn">Создать</button>
         </form>
       </div>
@@ -190,7 +202,7 @@ export default function Finance({ state: s, onChange }) {
         ))}
       </div>
       <form
-        className="panel"
+        className="panel form-panel"
         onSubmit={submit((x, f) => {
           if (
             !Number.isFinite(Number(f.rate)) ||
@@ -214,24 +226,30 @@ export default function Finance({ state: s, onChange }) {
           {field('name', 'Название')}
           <label className="field">
             Тип
-            <select aria-label="Тип" name="type">
+            <Select aria-label="Тип" name="type">
               <option value="card">Кредитка</option>
               <option value="loan">Кредит</option>
               <option value="personal">Личный долг</option>
-            </select>
+            </Select>
           </label>
           {field('currency', 'Валюта', 'text', 'USD')}
           {field('balance', 'Текущий долг', 'text', '0')}
           {field('rate', 'Ставка %', 'number', '0')}
-          <select aria-label="Период ставки" name="ratePeriod">
-            <option value="year">Годовая</option>
-            <option value="month">Месячная</option>
-          </select>
+          <label className="field">
+            Период ставки
+            <Select aria-label="Период ставки" name="ratePeriod">
+              <option value="year">Годовая</option>
+              <option value="month">Месячная</option>
+            </Select>
+          </label>
           {field('minimum', 'Обязательный платёж', 'text', '0')}
-          <select aria-label="Режим обязательного платежа" name="minimumMode">
-            <option value="fixed">Фиксированная сумма в валюте долга</option>
-            <option value="percent">% от текущего долга</option>
-          </select>
+          <label className="field">
+            Режим обязательного платежа
+            <Select aria-label="Режим обязательного платежа" name="minimumMode">
+              <option value="fixed">Фиксированная сумма в валюте долга</option>
+              <option value="percent">% от текущего долга</option>
+            </Select>
+          </label>
           {field('limit', 'Кредитный лимит (0 — нет)', 'text', '0')}
           {field(
             'date',
@@ -281,7 +299,7 @@ export default function Finance({ state: s, onChange }) {
         })}
       </div>
       <form
-        className="panel"
+        className="panel form-panel"
         onSubmit={submit((x, f) => {
           const d = x.debts.find((d) => d.id === f.debt);
           if (!d) throw Error('Выберите долг');
@@ -312,15 +330,21 @@ export default function Finance({ state: s, onChange }) {
           {select('debt', s.debts)}
           {field('name', 'Новое название')}
           {field('rate', 'Ставка %', 'number', '0')}
-          <select aria-label="Период ставки" name="ratePeriod">
-            <option value="year">Годовая</option>
-            <option value="month">Месячная</option>
-          </select>
+          <label className="field">
+            Период ставки
+            <Select aria-label="Период ставки" name="ratePeriod">
+              <option value="year">Годовая</option>
+              <option value="month">Месячная</option>
+            </Select>
+          </label>
           {field('minimum', 'Обязательный платёж', 'text', '0')}
-          <select aria-label="Режим обязательного платежа" name="minimumMode">
-            <option value="fixed">Фиксированная сумма</option>
-            <option value="percent">Процент</option>
-          </select>
+          <label className="field">
+            Режим обязательного платежа
+            <Select aria-label="Режим обязательного платежа" name="minimumMode">
+              <option value="fixed">Фиксированная сумма</option>
+              <option value="percent">Процент</option>
+            </Select>
+          </label>
           {field('limit', 'Лимит', 'text', '0')}
           {field('due', 'Следующий платёж', 'date')}
           {field('paymentDay', 'День платежа', 'number', '1')}
@@ -329,7 +353,7 @@ export default function Finance({ state: s, onChange }) {
         <p>Остаток меняется через операции в журнале.</p>
       </form>
       <form
-        className="panel"
+        className="panel form-panel"
         onSubmit={submit((x, f) => {
           x.categories.push({ id: id(), name: f.name });
           return x;
@@ -342,7 +366,7 @@ export default function Finance({ state: s, onChange }) {
       </form>
       <form
         key={edit?.id || 'new'}
-        className="panel"
+        className="panel form-panel"
         onSubmit={submit((x, f) => {
           if (edit) x.operations = x.operations.filter((o) => o.id !== edit.id);
           const o = { ...f, amount: minor(f.amount) };
@@ -370,7 +394,7 @@ export default function Finance({ state: s, onChange }) {
         <div className="finance-fields">
           <label className="field">
             Тип
-            <select
+            <Select
               aria-label="Тип"
               name="type"
               defaultValue={edit?.type || 'expense'}
@@ -380,7 +404,7 @@ export default function Finance({ state: s, onChange }) {
                   {v}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {field(
             'date',
@@ -397,7 +421,7 @@ export default function Finance({ state: s, onChange }) {
           )}
           <label className="field">
             Счёт
-            <select
+            <Select
               aria-label="Счёт"
               name="account"
               defaultValue={edit?.account || ''}
@@ -408,11 +432,11 @@ export default function Finance({ state: s, onChange }) {
                   {a.name} · {a.currency}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="field">
             Долг
-            <select
+            <Select
               aria-label="Долг"
               name="debt"
               defaultValue={edit?.debt || ''}
@@ -423,11 +447,11 @@ export default function Finance({ state: s, onChange }) {
                   {a.name} · {a.currency}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="field">
             Категория
-            <select
+            <Select
               aria-label="Категория"
               name="category"
               defaultValue={edit?.category || ''}
@@ -438,11 +462,11 @@ export default function Finance({ state: s, onChange }) {
                   {a.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <label className="field">
             Счёт назначения
-            <select
+            <Select
               aria-label="Счёт назначения"
               name="to"
               defaultValue={edit?.to || ''}
@@ -453,7 +477,7 @@ export default function Finance({ state: s, onChange }) {
                   {a.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           {['received', 'principal', 'interest', 'fees', 'cash'].map((k, i) =>
             field(
@@ -470,20 +494,23 @@ export default function Finance({ state: s, onChange }) {
             ),
           )}
         </div>
-        <button className="primary-btn">Сохранить операцию</button>
-        {edit && (
-          <button
-            type="button"
-            className="secondary-btn"
-            onClick={() => Edit(null)}
-          >
-            Отмена
-          </button>
-        )}
+        <div className="form-actions">
+          <button className="primary-btn">Сохранить операцию</button>
+          {edit && (
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => Edit(null)}
+            >
+              Отмена
+            </button>
+          )}{' '}
+        </div>
       </form>
       <div className="panel table-panel">
         <h3>Единый журнал</h3>
-        <input
+        <Input
+          aria-label="Поиск по журналу"
           placeholder="Поиск по описанию или дате"
           value={filter}
           onChange={(e) => F(e.target.value)}

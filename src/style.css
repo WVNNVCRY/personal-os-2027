@@ -1447,35 +1447,3 @@ footer span {
     flex-wrap: wrap;
   }
 }
-.finance-fields {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 14px;
-}
-.finance-summary {
-  flex-wrap: wrap;
-}
-.finance-summary > div {
-  min-width: 180px;
-}
-.panel form,
-.panel select {
-  margin-bottom: 10px;
-}
-.panel pre {
-  white-space: pre-wrap;
-  max-height: 300px;
-  overflow: auto;
-}
-.panel select,
-.panel input {
-  background: var(--bg);
-  color: var(--text);
-  border: 1px solid var(--border);
-  padding: 10px;
-  border-radius: 8px;
-  max-width: 100%;
-}
-.panel {
-  margin-bottom: 18px;
-}
