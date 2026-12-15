@@ -11,7 +11,7 @@
     "test:watch": "node --watch --test tests/*.test.js",
     "test:coverage": "node scripts/coverage.mjs",
     "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui",
+    "test:e2e:ui": "PW_DEV_SERVER=1 playwright test --ui",
     "test:e2e:headed": "playwright test --headed --workers=1",
     "test:report": "playwright show-report --host 127.0.0.1",
     "build:test": "VITE_BASE_PATH=/personal-os-2027/ vite build --outDir dist-test",

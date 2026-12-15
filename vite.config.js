@@ -10,6 +10,10 @@ if (!base.startsWith('/') || !base.endsWith('/')) {
 
 export default defineConfig({
   base,
+  cacheDir:
+    process.env.PW_DEV_SERVER === '1'
+      ? 'node_modules/.vite-tests'
+      : 'node_modules/.vite',
   plugins: [
     react(),
     {

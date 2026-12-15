@@ -25,7 +25,10 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'npm run build:test && npm run preview:test',
+    command:
+      process.env.PW_DEV_SERVER === '1'
+        ? 'VITE_BASE_PATH=/personal-os-2027/ vite --port 4174 --strictPort --bypass-lock'
+        : 'npm run build:test && npm run preview:test',
     url: 'http://127.0.0.1:4174/personal-os-2027/',
     reuseExistingServer: false,
     timeout: 60_000,

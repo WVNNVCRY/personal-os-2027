@@ -287,6 +287,10 @@ test('production under a Pages path reloads offline and keeps unrelated caches',
   page,
   context,
 }) => {
+  test.skip(
+    process.env.PW_DEV_SERVER === '1',
+    'Service worker проверяется в production: npm run verify; режим UI использует HMR.',
+  );
   await page.goto('./');
   // Only test-created caches in this isolated browser context.
   await page.evaluate(() => caches.open('another-app-test-cache'));

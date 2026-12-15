@@ -1175,7 +1175,7 @@ function English({ data, update }) {
           />
           <select value={skill} onChange={(e) => setSkill(e.target.value)}>
             {skills.map((s) => (
-              <option>{s}</option>
+              <option key={s}>{s}</option>
             ))}
           </select>
           <input
@@ -1424,7 +1424,7 @@ function Planning({ data, update, openModal }) {
               'Финализировать ремонт и переезд по финансовой готовности, подвести итоги года.',
             ],
           ].map((q) => (
-            <div className="quarter-card">
+            <div className="quarter-card" key={q[0]}>
               <span>{q[0]}</span>
               <small>{q[1]}</small>
               <p>{q[2]}</p>
@@ -1511,7 +1511,7 @@ function Creative({ data, update, openModal }) {
           'Письмо',
           'Другое',
         ].map((x) => (
-          <div className="creative-option">
+          <div className="creative-option" key={x}>
             <span>{x}</span>
             <small>Идея для эксперимента</small>
           </div>

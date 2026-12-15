@@ -55,7 +55,7 @@ export default function Finance({ state: s, onChange }) {
     </select>
   );
   const field = (name, title, type = 'text', value) => (
-    <label className="field">
+    <label className="field" key={name}>
       {title}
       <input name={name} type={type} defaultValue={value} required />
     </label>
