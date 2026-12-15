@@ -1,6 +1,8 @@
+import ResetDataDialog from './components/ResetDataDialog';
+import { APP_STORAGE_KEY, readResetId, resetLocalData } from './storage/reset';
 import Select from './components/Select';
 import Input from './components/Input';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity,
@@ -185,12 +187,13 @@ function App() {
     try {
       return {
         ...initial,
-        ...JSON.parse(localStorage.getItem('personal-os-2027') || '{}'),
+        ...JSON.parse(localStorage.getItem(APP_STORAGE_KEY) || '{}'),
       };
     } catch {
       return initial;
     }
   });
+  const resetVersion = useRef(data.resetId || '');
   const [finance, setFinance] = useState(null);
   useEffect(() => {
     initialize(data)
@@ -201,9 +204,43 @@ function App() {
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState('');
   useEffect(() => {
-    localStorage.setItem('personal-os-2027', JSON.stringify(data));
+    if (
+      readResetId(localStorage.getItem(APP_STORAGE_KEY)) !==
+      resetVersion.current
+    ) {
+      window.location.reload();
+      return;
+    }
+    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(data));
     document.documentElement.dataset.theme = data.theme;
   }, [data]);
+  useEffect(() => {
+    const syncReset = (event) => {
+      if (
+        event.key === APP_STORAGE_KEY &&
+        readResetId(event.newValue) !== resetVersion.current
+      )
+        window.location.reload();
+    };
+    window.addEventListener('storage', syncReset);
+    return () => window.removeEventListener('storage', syncReset);
+  }, []);
+  const clearData = async () => {
+    const cleared = {
+      ...structuredClone(initial),
+      goals: [],
+      theme: data.theme,
+      active: 'settings',
+      resetId: crypto.randomUUID(),
+    };
+    const clearedFinance = await resetLocalData(cleared);
+    resetVersion.current = cleared.resetId;
+    setFinance(clearedFinance);
+    setData(cleared);
+    setModal(null);
+    setQuery('');
+    notify('Данные очищены');
+  };
   const update = (k, v) => setData((d) => ({ ...d, [k]: v }));
   const notify = (t) => {
     setToast(t);
@@ -243,7 +280,7 @@ function App() {
           throw Error('Неверный формат резервной копии');
         if (parsed.finance) setFinance(await mutate(() => parsed.finance));
         else setFinance(await mutate(() => migrate(app)));
-        setData({ ...initial, ...app });
+        setData({ ...initial, ...app, resetId: resetVersion.current });
         notify('Данные восстановлены');
       } catch (e) {
         notify(e.message);
@@ -399,7 +436,7 @@ function App() {
                   <div className="hero-progress">
                     <div
                       style={{
-                        width: `${(completed / data.goals.length) * 100}%`,
+                        width: `${data.goals.length ? (completed / data.goals.length) * 100 : 0}%`,
                       }}
                     />
                   </div>
@@ -575,6 +612,8 @@ function App() {
           )}
           {data.active === 'settings' && (
             <SettingsPage
+              clearData={clearData}
+              canReset={finance !== null}
               data={data}
               update={update}
               exportData={exportData}
@@ -1596,7 +1635,15 @@ function Empty({ icon: Icon, title, text }) {
     </div>
   );
 }
-function SettingsPage({ data, update, exportData, importData }) {
+function SettingsPage({
+  data,
+  update,
+  exportData,
+  importData,
+  clearData,
+  canReset,
+}) {
+  const [resetOpen, setResetOpen] = useState(false);
   return (
     <>
       <PageHead
@@ -1652,6 +1699,30 @@ function SettingsPage({ data, update, exportData, importData }) {
           экспортированный JSON в надёжном месте.
         </div>
       </div>
+      <div className="panel settings-panel danger-zone">
+        <h3>Очистка тестовых данных</h3>
+        <p>
+          Удалить записи во всех разделах и начать тестирование с чистого
+          состояния. Очистка действует только для этого приложения на текущем
+          адресе.
+        </p>
+        <button
+          type="button"
+          className="danger-btn"
+          disabled={!canReset}
+          onClick={() => setResetOpen(true)}
+        >
+          <Trash2 size={16} aria-hidden="true" />
+          Очистить данные
+        </button>
+      </div>
+      {resetOpen && (
+        <ResetDataDialog
+          onClose={() => setResetOpen(false)}
+          onConfirm={clearData}
+          onExport={exportData}
+        />
+      )}
       <div className="panel settings-panel">
         <h3>О приложении</h3>
         <p>

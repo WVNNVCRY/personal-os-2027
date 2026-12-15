@@ -386,3 +386,49 @@ input[type='range']:focus-visible,
     transition: none;
   }
 }
+
+.danger-zone {
+  border-color: color-mix(in srgb, var(--red) 40%, var(--line));
+}
+.danger-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 10px 16px;
+  border: 1px solid var(--red);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--red);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.danger-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--red) 12%, transparent);
+}
+.danger-btn--solid {
+  background: var(--red);
+  color: var(--on-accent);
+}
+.danger-btn--solid:hover:not(:disabled) {
+  background: var(--red);
+  filter: brightness(0.92);
+}
+.danger-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.reset-dialog .modal-body p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.reset-dialog .reset-export {
+  align-self: flex-start;
+}
+.reset-dialog .modal-body .reset-error {
+  color: var(--red);
+}

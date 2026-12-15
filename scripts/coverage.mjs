@@ -7,6 +7,7 @@ const result = spawnSync(
     '--experimental-test-coverage',
     '--test-coverage-include=src/finance/core.js',
     '--test-coverage-include=src/finance/store.js',
+    '--test-coverage-include=src/storage/reset.js',
     '--test-coverage-lines=85',
     '--test-coverage-branches=75',
     '--test-coverage-functions=90',
