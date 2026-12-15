@@ -1,0 +1,15 @@
+node_modules/
+dist/
+dist-test/
+coverage/
+playwright-report/
+test-results/
+.artifacts/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+*.zip
+*backup*.json
+*.local.json

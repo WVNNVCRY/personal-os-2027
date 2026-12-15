@@ -1,0 +1,27 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, writeFileSync, readdirSync } from 'node:fs';
+const result = spawnSync(
+  process.execPath,
+  [
+    '--test',
+    '--experimental-test-coverage',
+    '--test-coverage-include=src/finance/core.js',
+    '--test-coverage-include=src/finance/store.js',
+    '--test-coverage-lines=85',
+    '--test-coverage-branches=75',
+    '--test-coverage-functions=90',
+    ...readdirSync('tests')
+      .filter((name) => name.endsWith('.test.js'))
+      .map((name) => `tests/${name}`),
+  ],
+  { encoding: 'utf8' },
+);
+mkdirSync('coverage', { recursive: true });
+writeFileSync(
+  'coverage/report.txt',
+  (result.stdout || '') + (result.stderr || ''),
+);
+process.stdout.write(result.stdout || '');
+process.stderr.write(result.stderr || '');
+if (result.error) console.error(result.error.message);
+process.exit(result.status ?? 1);
