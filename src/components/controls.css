@@ -432,3 +432,139 @@ input[type='range']:focus-visible,
 .reset-dialog .modal-body .reset-error {
   color: var(--red);
 }
+
+.rates-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.rates-panel > p,
+.rates-manual p,
+.rates-other p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.rates-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.rates-status {
+  color: var(--green);
+  background: var(--green-bg);
+  padding: 4px 8px;
+  border-radius: 20px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.rates-status--muted {
+  color: var(--muted);
+  background: var(--panel2);
+}
+.rates-quotes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.rate-quote {
+  border: 1px solid var(--line);
+  background: var(--control-bg);
+  border-radius: 9px;
+  padding: 14px;
+  min-width: 0;
+}
+.rate-quote > span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.rate-quote strong {
+  font-size: 18px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rates-metadata {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+.rates-refresh {
+  align-self: flex-start;
+}
+.rates-panel .rates-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--amber);
+}
+.rates-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.rates-panel .rates-footnote {
+  font-size: 10px;
+}
+.rates-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  font-size: 10px;
+  line-height: 1.6;
+}
+.rates-sources a {
+  color: var(--green);
+  text-underline-offset: 3px;
+}
+.rates-manual,
+.rates-other form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.rates-manual > button,
+.rates-other form > button {
+  align-self: flex-start;
+}
+.rates-other {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.rates-other summary {
+  cursor: pointer;
+  padding: 2px 0;
+}
+.rates-other[open] summary {
+  margin-bottom: 16px;
+}
+.rates-spinner {
+  animation: rates-spin 1s linear infinite;
+}
+@keyframes rates-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rates-spinner {
+    animation: none;
+  }
+}
+@media (max-width: 760px) {
+  .rate-quote {
+    padding: 12px;
+  }
+  .rate-quote strong {
+    font-size: 16px;
+  }
+}

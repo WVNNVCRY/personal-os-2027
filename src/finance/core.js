@@ -240,3 +240,54 @@ export function minimum(d, b) {
       : minor(d.minimum || '0'),
   );
 }
+
+export function revise(state, operationId, changes) {
+  const previous = state.operations.find(
+    (operation) => operation.id === operationId,
+  );
+  if (!previous) throw Error('Операция не найдена');
+  const operation = {
+    ...previous,
+    ...changes,
+    id: previous.id,
+    order: previous.order,
+  };
+  const sameValuation =
+    ['type', 'date', 'amount'].every(
+      (key) => previous[key] === operation[key],
+    ) &&
+    ['account', 'debt'].every(
+      (key) => (previous[key] || '') === (operation[key] || ''),
+    );
+  if (operation.type === 'repayment') {
+    const sameCash =
+      previous.type === 'repayment' &&
+      previous.account === operation.account &&
+      previous.cash === operation.cash &&
+      previous.date === operation.date;
+    operation.cashUsd = sameCash
+      ? previous.cashUsd
+      : usd(
+          operation.cash,
+          state.accounts.find((account) => account.id === operation.account)
+            ?.currency,
+          state,
+        );
+  }
+  if (sameValuation) {
+    operation.usd = previous.usd;
+    return validate({
+      ...state,
+      operations: state.operations.map((item) =>
+        item.id === operationId ? operation : item,
+      ),
+    });
+  }
+  return add(
+    {
+      ...state,
+      operations: state.operations.filter((item) => item.id !== operationId),
+    },
+    operation,
+  );
+}

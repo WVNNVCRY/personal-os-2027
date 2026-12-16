@@ -1,7 +1,8 @@
+import RatesPanel from './RatesPanel';
 import Select from '../components/Select';
 import Input from '../components/Input';
 import React, { useState } from 'react';
-import { add, balances, id, minor, minimum, usd } from './core';
+import { add, balances, id, minor, minimum, revise, usd } from './core';
 import { mutate } from './store';
 const labels = {
   opening: 'Начальный остаток',
@@ -20,7 +21,7 @@ const money = (n) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
     n / 100,
   );
-export default function Finance({ state: s, onChange }) {
+export default function Finance({ state: s, onChange, rateStatus }) {
   const [error, E] = useState(''),
     [edit, Edit] = useState(null),
     [filter, F] = useState('');
@@ -123,32 +124,7 @@ export default function Finance({ state: s, onChange }) {
         </div>
       )}
       <div className="two-col">
-        <form
-          className="panel form-panel"
-          onSubmit={submit((x, f) => {
-            if (!/^[A-Z]{3}$/.test(f.currency))
-              throw Error('Валюта: три заглавные буквы');
-            x.rates[f.currency] = f.rate;
-            usd(100, f.currency, x);
-            return x;
-          })}
-        >
-          <h3>Ручные курсы</h3>
-          <p>
-            1 единица валюты = USD. Исторический USD операции фиксируется при
-            записи.
-          </p>
-          <div className="finance-fields">
-            {field('currency', 'Код валюты', 'text', 'EUR')}
-            {field('rate', 'Курс в USD', 'text', '1.1')}
-          </div>
-          <button className="primary-btn">Сохранить курс</button>
-          <p>
-            {Object.entries(s.rates)
-              .map(([k, v]) => `${k}: ${v}`)
-              .join(' · ')}
-          </p>
-        </form>
+        <RatesPanel state={s} onChange={onChange} status={rateStatus} />
         <form
           className="panel form-panel"
           onSubmit={submit((x, f) => {
@@ -368,7 +344,6 @@ export default function Finance({ state: s, onChange }) {
         key={edit?.id || 'new'}
         className="panel form-panel"
         onSubmit={submit((x, f) => {
-          if (edit) x.operations = x.operations.filter((o) => o.id !== edit.id);
           const o = { ...f, amount: minor(f.amount) };
           if (f.type === 'transfer') o.received = minor(f.received);
           if (f.type === 'repayment') {
@@ -380,7 +355,7 @@ export default function Finance({ state: s, onChange }) {
               x,
             );
           }
-          const next = add(x, o);
+          const next = edit ? revise(x, edit.id, o) : add(x, o);
           Edit(null);
           return next;
         })}
@@ -389,7 +364,8 @@ export default function Finance({ state: s, onChange }) {
         <p>
           Погашение: сумма в валюте долга, списание в валюте счёта. Компоненты
           должны совпасть с суммой; проценты и комиссии сначала начисляются
-          отдельно.
+          отдельно. Для новых операций и изменённой суммы применяется текущий
+          курс; при необходимости задайте курс для прошлой даты вручную.
         </p>
         <div className="finance-fields">
           <label className="field">

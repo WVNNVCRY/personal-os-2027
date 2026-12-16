@@ -1,3 +1,4 @@
+import useRates from './finance/useRates';
 import ResetDataDialog from './components/ResetDataDialog';
 import { APP_STORAGE_KEY, readResetId, resetLocalData } from './storage/reset';
 import Select from './components/Select';
@@ -195,6 +196,7 @@ function App() {
   });
   const resetVersion = useRef(data.resetId || '');
   const [finance, setFinance] = useState(null);
+  const rateStatus = useRates(finance, setFinance);
   useEffect(() => {
     initialize(data)
       .then(setFinance)
@@ -595,7 +597,11 @@ function App() {
             <Goals data={data} update={update} openModal={setModal} />
           )}
           {data.active === 'finance' && (
-            <FinanceV2 state={finance} onChange={setFinance} />
+            <FinanceV2
+              state={finance}
+              onChange={setFinance}
+              rateStatus={rateStatus}
+            />
           )}
           {data.active === 'sport' && (
             <Sport data={data} update={update} openModal={setModal} />

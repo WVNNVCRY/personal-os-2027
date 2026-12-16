@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { mkdirSync } from 'node:fs';
 import { choose } from './helpers';
 const form = (page, heading) =>
@@ -54,7 +54,7 @@ for (const theme of ['dark', 'light']) {
     for (const width of [1440, 1024, 760]) {
       await page.setViewportSize({ width, height: 1000 });
       const measurements = await page
-        .locator('.finance-fields')
+        .locator('.finance-fields:visible')
         .evaluateAll((grids) =>
           grids.map((grid) =>
             [...grid.children].map((field) => {

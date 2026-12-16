@@ -1,5 +1,5 @@
 import { choose } from './helpers';
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures';
 import { mkdirSync } from 'node:fs';
 
 const form = (page, heading) =>
@@ -219,10 +219,17 @@ test('manual FX values a foreign account and preserves historical expense', asyn
   page,
 }) => {
   await finance(page);
-  const fx = form(page, 'Ручные курсы');
-  await fx.getByLabel('Код валюты').fill('EUR');
-  await fx.getByLabel('Курс в USD').fill('1.25');
-  await fx.getByRole('button', { name: 'Сохранить курс' }).click();
+  await choose(
+    page,
+    page.getByRole('combobox', { name: 'Режим курсов' }),
+    'Вручную',
+  );
+  const fx = form(page, 'Ручные курсы к RUB');
+  await fx.getByLabel('1 USD, RUB').fill('100');
+  await fx.getByLabel('1 EUR, RUB').fill('125');
+  await fx
+    .getByRole('button', { name: 'Сохранить курсы', exact: true })
+    .click();
   await account(page, 'Euro account', '100', 'EUR');
   await expect(card(page, 'Активы')).toHaveText('$125.00');
   const f = form(page, 'Новая операция');
@@ -237,9 +244,10 @@ test('manual FX values a foreign account and preserves historical expense', asyn
     amount: '10',
   });
   await expect(card(page, 'Расходы за всё время')).toHaveText('$12.50');
-  await fx.getByLabel('Код валюты').fill('EUR');
-  await fx.getByLabel('Курс в USD').fill('1.5');
-  await fx.getByRole('button', { name: 'Сохранить курс' }).click();
+  await fx.getByLabel('1 EUR, RUB').fill('150');
+  await fx
+    .getByRole('button', { name: 'Сохранить курсы', exact: true })
+    .click();
   await expect(card(page, 'Активы')).toHaveText('$135.00');
   await expect(card(page, 'Расходы за всё время')).toHaveText('$12.50');
 });
