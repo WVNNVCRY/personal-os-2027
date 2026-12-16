@@ -18,7 +18,10 @@ test('custom select supports keyboard, Escape, outside click, form values and re
 }) => {
   await finance(page);
   const account = form(page, 'Добавить счёт');
-  const combo = account.getByRole('combobox', { name: 'Тип', exact: true });
+  const combo = account.getByRole('combobox', {
+    name: 'Тип счёта',
+    exact: true,
+  });
   await expect(page.locator('select:visible')).toHaveCount(0);
   await combo.focus();
   await combo.press('ArrowDown');
@@ -35,10 +38,15 @@ test('custom select supports keyboard, Escape, outside click, form values and re
   await combo.click();
   await page.getByRole('heading', { name: 'Финансы 2.0' }).click();
   await expect(page.getByRole('listbox')).toHaveCount(0);
+  await choose(
+    page,
+    account.getByRole('combobox', { name: 'Валюта', exact: true }),
+    'USD',
+  );
   await account.getByLabel('Название', { exact: true }).fill('Cash test');
   await account.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(
-    page.getByText('Cash test · Наличные · 0.00 USD', { exact: true }),
+    page.getByRole('article', { name: 'Счёт Cash test' }),
   ).toBeVisible();
   await expect(combo).toHaveText('Дебетовая карта');
 });

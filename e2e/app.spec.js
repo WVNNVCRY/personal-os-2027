@@ -26,7 +26,11 @@ async function account(
 ) {
   const f = form(page, 'Добавить счёт');
   await f.getByLabel('Название', { exact: true }).fill(name);
-  await f.getByLabel('Валюта', { exact: true }).fill(currency);
+  await choose(
+    page,
+    f.getByRole('combobox', { name: 'Валюта', exact: true }),
+    currency,
+  );
   await f.getByLabel('Начальный остаток').fill(balance);
   await f.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(f.getByLabel('Название', { exact: true })).toHaveValue('');

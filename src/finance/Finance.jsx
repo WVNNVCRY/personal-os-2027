@@ -1,3 +1,6 @@
+import { Eye, EyeOff } from 'lucide-react';
+import Accounts, { AccountForm } from './Accounts.jsx';
+import { replaceAdjustment } from './accounts.js';
 import RatesPanel from './RatesPanel';
 import Select from '../components/Select';
 import Input from '../components/Input';
@@ -5,6 +8,7 @@ import React, { useState } from 'react';
 import { add, balances, id, minor, minimum, revise, usd } from './core';
 import { mutate } from './store';
 const labels = {
+  adjustment: 'Корректировка остатка',
   opening: 'Начальный остаток',
   income: 'Доход',
   expense: 'Расход',
@@ -24,7 +28,32 @@ const money = (n) =>
 export default function Finance({ state: s, onChange, rateStatus }) {
   const [error, E] = useState(''),
     [edit, Edit] = useState(null),
-    [filter, F] = useState('');
+    [filter, F] = useState(''),
+    [accountFilter, AF] = useState(''),
+    [draft, Draft] = useState(null),
+    [operationType, OperationType] = useState('expense'),
+    [historyDate, HD] = useState('');
+  const hidden = !!s?.preferences?.hideAmounts;
+  const display = (n) => (hidden ? '••••••' : money(n));
+  const quick = (type, account) => {
+    Edit(null);
+    OperationType(type);
+    Draft({ type, account, key: Date.now() });
+    setTimeout(
+      () =>
+        document
+          .getElementById('operation-form')
+          ?.scrollIntoView({ behavior: 'smooth', block: 'start' }),
+      0,
+    );
+  };
+  const history = (account, date = '') => {
+    AF(account);
+    HD(date);
+    document
+      .getElementById('finance-journal')
+      ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
   if (!s) return <p>Открытие IndexedDB…</p>;
   const b = balances(s);
   const apply = async (fn) => {
@@ -88,6 +117,19 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           <p>USD · локальная база · журнал как источник истины</p>
         </div>
       </div>
+      <button
+        className="secondary-btn privacy-toggle"
+        aria-pressed={hidden}
+        onClick={() =>
+          apply((x) => ({
+            ...x,
+            preferences: { ...x.preferences, hideAmounts: !hidden },
+          }))
+        }
+      >
+        {hidden ? <Eye size={16} /> : <EyeOff size={16} />}{' '}
+        {hidden ? 'Показать суммы' : 'Скрыть суммы'}
+      </button>
       {error && (
         <div role="alert" className="hint-box">
           {error}
@@ -101,10 +143,11 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           ['Доходы за всё время', b.income],
           ['Расходы за всё время', b.expense],
           ['Денежный поток за всё время', b.cashflow],
+          ['Корректировки остатков', b.adjustments],
         ].map(([k, v]) => (
           <div key={k}>
             <small>{k}</small>
-            <strong>{money(v)}</strong>
+            <strong>{display(v)}</strong>
           </div>
         ))}
       </div>
@@ -125,58 +168,15 @@ export default function Finance({ state: s, onChange, rateStatus }) {
       )}
       <div className="two-col">
         <RatesPanel state={s} onChange={onChange} status={rateStatus} />
-        <form
-          className="panel form-panel"
-          onSubmit={submit((x, f) => {
-            const a = {
-              id: id(),
-              name: f.name,
-              currency: f.currency,
-              type: f.type,
-            };
-            x.accounts.push(a);
-            return add(x, {
-              type: 'opening',
-              account: a.id,
-              amount: minor(f.balance),
-              date: f.date,
-            });
-          })}
-        >
-          <h3>Добавить счёт</h3>
-          <div className="finance-fields">
-            {field('name', 'Название')}
-            {field('currency', 'Валюта', 'text', 'USD')}
-            <label className="field">
-              Тип счёта
-              <Select aria-label="Тип" name="type">
-                <option>Дебетовая карта</option>
-                <option>Наличные</option>
-                <option>Банковский счёт</option>
-                <option>Накопительный счёт</option>
-                <option>Кошелёк</option>
-              </Select>
-            </label>
-            {field('balance', 'Начальный остаток', 'text', '0')}
-            {field(
-              'date',
-              'Дата остатка',
-              'date',
-              new Date().toLocaleDateString('en-CA'),
-            )}
-          </div>
-          <button className="primary-btn">Создать</button>
-        </form>
+        <AccountForm state={s} apply={apply} />
       </div>
-      <div className="panel">
-        <h3>Счета</h3>
-        {s.accounts.map((a) => (
-          <p key={a.id}>
-            {a.name} · {a.type} · {(b.accounts[a.id] / 100).toFixed(2)}{' '}
-            {a.currency}
-          </p>
-        ))}
-      </div>
+      <Accounts
+        state={s}
+        apply={apply}
+        hidden={hidden}
+        onQuick={quick}
+        onHistory={history}
+      />
       <form
         className="panel form-panel"
         onSubmit={submit((x, f) => {
@@ -246,21 +246,22 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           return (
             <div key={d.id} className="hint-box">
               <b>
-                {d.name} · {(total / 100).toFixed(2)} {d.currency}
+                {d.name} · {hidden ? '••••••' : (total / 100).toFixed(2)}{' '}
+                {d.currency}
               </b>
-              <p>
+              <p className={hidden ? 'amounts-masked' : ''}>
                 Основной долг {(v.principal / 100).toFixed(2)} · проценты{' '}
                 {(v.interest / 100).toFixed(2)} · комиссии{' '}
                 {(v.fees / 100).toFixed(2)} · выплачено{' '}
                 {(v.paid / 100).toFixed(2)}
               </p>
-              <p>
+              <p className={hidden ? 'amounts-masked' : ''}>
                 Платёж {(minimum(d, v) / 100).toFixed(2)} · {d.due} · ставка{' '}
                 {d.rate}% / {d.ratePeriod === 'year' ? 'год' : 'месяц'} ·
                 доступный лимит{' '}
                 {d.limit ? ((d.limit - total) / 100).toFixed(2) : '—'}
               </p>
-              <p>
+              <p className={hidden ? 'amounts-masked' : ''}>
                 Прогноз процентов за условный месяц:{' '}
                 {(
                   (v.principal * Number(d.rate)) /
@@ -341,10 +342,40 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         <p>{s.categories.map((c) => c.name).join(' · ')}</p>
       </form>
       <form
-        key={edit?.id || 'new'}
+        id="operation-form"
+        key={edit?.id || draft?.key || 'new'}
         className="panel form-panel"
         onSubmit={submit((x, f) => {
           const o = { ...f, amount: minor(f.amount) };
+          if (f.direction) o.direction = Number(f.direction);
+          if (f.type === 'opening') {
+            o.direction = o.amount < 0 ? -1 : 1;
+            o.amount = Math.abs(o.amount);
+          }
+          if (
+            ![
+              'opening',
+              'income',
+              'expense',
+              'refund',
+              'transfer',
+              'repayment',
+              'adjustment',
+            ].includes(f.type)
+          )
+            delete o.account;
+          if (
+            ![
+              'debtOpening',
+              'purchase',
+              'creditRefund',
+              'interest',
+              'fees',
+              'repayment',
+            ].includes(f.type)
+          )
+            delete o.debt;
+          if (f.type !== 'transfer') delete o.to;
           if (f.type === 'transfer') o.received = minor(f.received);
           if (f.type === 'repayment') {
             for (const k of ['principal', 'interest', 'fees', 'cash'])
@@ -355,17 +386,32 @@ export default function Finance({ state: s, onChange, rateStatus }) {
               x,
             );
           }
-          const next = edit ? revise(x, edit.id, o) : add(x, o);
+          if (
+            !edit &&
+            [o.account, o.to]
+              .filter(Boolean)
+              .some((k) => x.accounts.find((a) => a.id === k)?.archived)
+          )
+            throw Error('Выберите активный счёт');
+          const next =
+            edit?.type === 'adjustment' && o.type !== 'adjustment'
+              ? replaceAdjustment(x, edit.id, o)
+              : edit
+                ? revise(x, edit.id, o)
+                : add(x, o);
+          Draft(null);
           Edit(null);
           return next;
         })}
       >
         <h3>{edit ? 'Редактировать операцию' : 'Новая операция'}</h3>
         <p>
-          Погашение: сумма в валюте долга, списание в валюте счёта. Компоненты
-          должны совпасть с суммой; проценты и комиссии сначала начисляются
-          отдельно. Для новых операций и изменённой суммы применяется текущий
-          курс; при необходимости задайте курс для прошлой даты вручную.
+          Выбирайте счёт для каждой операции. Переводы не являются доходом или
+          расходом. Погашение: сумма в валюте долга, списание в валюте счёта.
+          Компоненты должны совпасть с суммой; проценты и комиссии сначала
+          начисляются отдельно. Для новых операций и изменённой суммы
+          применяется текущий курс; при необходимости задайте курс для прошлой
+          даты вручную.
         </p>
         <div className="finance-fields">
           <label className="field">
@@ -373,13 +419,18 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             <Select
               aria-label="Тип"
               name="type"
-              defaultValue={edit?.type || 'expense'}
+              value={operationType}
+              onChange={(e) => OperationType(e.target.value)}
             >
-              {Object.entries(labels).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v}
-                </option>
-              ))}
+              {Object.entries(labels)
+                .filter(
+                  ([k]) => k !== 'adjustment' || edit?.type === 'adjustment',
+                )
+                .map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v}
+                  </option>
+                ))}
             </Select>
           </label>
           {field(
@@ -393,38 +444,68 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             'amount',
             'Сумма',
             'text',
-            edit ? String(edit.amount / 100) : '0',
+            edit
+              ? String(
+                  (edit.amount *
+                    (edit.type === 'opening' ? (edit.direction ?? 1) : 1)) /
+                    100,
+                )
+              : '0',
           )}
-          <label className="field">
-            Счёт
-            <Select
-              aria-label="Счёт"
-              name="account"
-              defaultValue={edit?.account || ''}
-            >
-              <option value="">Не применяется</option>
-              {s.accounts.map((a) => (
-                <option value={a.id} key={a.id}>
-                  {a.name} · {a.currency}
-                </option>
-              ))}
-            </Select>
-          </label>
-          <label className="field">
-            Долг
-            <Select
-              aria-label="Долг"
-              name="debt"
-              defaultValue={edit?.debt || ''}
-            >
-              <option value="">Не применяется</option>
-              {s.debts.map((a) => (
-                <option value={a.id} key={a.id}>
-                  {a.name} · {a.currency}
-                </option>
-              ))}
-            </Select>
-          </label>
+          {[
+            'opening',
+            'income',
+            'expense',
+            'refund',
+            'transfer',
+            'repayment',
+            'adjustment',
+          ].includes(operationType) && (
+            <label className="field">
+              Счёт
+              <Select
+                aria-label="Счёт"
+                name="account"
+                defaultValue={edit?.account || draft?.account || ''}
+              >
+                <option value="">Не применяется</option>
+                {s.accounts
+                  .filter(
+                    (a) =>
+                      !a.archived || [edit?.account, edit?.to].includes(a.id),
+                  )
+                  .map((a) => (
+                    <option value={a.id} key={a.id}>
+                      {a.name} · {a.currency}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+          )}
+          {[
+            'debtOpening',
+            'purchase',
+            'creditRefund',
+            'interest',
+            'fees',
+            'repayment',
+          ].includes(operationType) && (
+            <label className="field">
+              Долг
+              <Select
+                aria-label="Долг"
+                name="debt"
+                defaultValue={edit?.debt || ''}
+              >
+                <option value="">Не применяется</option>
+                {s.debts.map((a) => (
+                  <option value={a.id} key={a.id}>
+                    {a.name} · {a.currency}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          )}
           <label className="field">
             Категория
             <Select
@@ -440,34 +521,57 @@ export default function Finance({ state: s, onChange, rateStatus }) {
               ))}
             </Select>
           </label>
-          <label className="field">
-            Счёт назначения
-            <Select
-              aria-label="Счёт назначения"
-              name="to"
-              defaultValue={edit?.to || ''}
-            >
-              <option value="">Для перевода</option>
-              {s.accounts.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name}
-                </option>
-              ))}
-            </Select>
-          </label>
-          {['received', 'principal', 'interest', 'fees', 'cash'].map((k, i) =>
-            field(
-              k,
-              [
-                'Получено при переводе',
-                'Основной долг',
-                'Проценты в платеже',
-                'Комиссии в платеже',
-                'Списано со счёта',
-              ][i],
-              'text',
-              String((edit?.[k] || 0) / 100),
-            ),
+          {operationType === 'transfer' && (
+            <label className="field">
+              Счёт назначения
+              <Select
+                aria-label="Счёт назначения"
+                name="to"
+                defaultValue={edit?.to || ''}
+              >
+                <option value="">Для перевода</option>
+                {s.accounts
+                  .filter(
+                    (a) =>
+                      !a.archived || [edit?.account, edit?.to].includes(a.id),
+                  )
+                  .map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name}
+                    </option>
+                  ))}
+              </Select>
+            </label>
+          )}
+          {edit?.type === 'adjustment' && (
+            <label className="field">
+              Направление корректировки
+              <Select
+                aria-label="Направление корректировки"
+                name="direction"
+                defaultValue={String(edit.direction)}
+              >
+                <option value="1">Увеличение</option>
+                <option value="-1">Уменьшение</option>
+              </Select>
+            </label>
+          )}
+          {['received', 'principal', 'interest', 'fees', 'cash'].map(
+            (k, i) =>
+              ((k === 'received' && operationType === 'transfer') ||
+                (k !== 'received' && operationType === 'repayment')) &&
+              field(
+                k,
+                [
+                  'Получено при переводе',
+                  'Основной долг',
+                  'Проценты в платеже',
+                  'Комиссии в платеже',
+                  'Списано со счёта',
+                ][i],
+                'text',
+                String((edit?.[k] || 0) / 100),
+              ),
           )}
         </div>
         <div className="form-actions">
@@ -476,15 +580,38 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             <button
               type="button"
               className="secondary-btn"
-              onClick={() => Edit(null)}
+              onClick={() => {
+                Edit(null);
+                OperationType('expense');
+              }}
             >
               Отмена
             </button>
           )}{' '}
         </div>
       </form>
-      <div className="panel table-panel">
+      <div className="panel table-panel" id="finance-journal">
         <h3>Единый журнал</h3>
+        <Select
+          aria-label="Счёт в журнале"
+          value={accountFilter}
+          onChange={(e) => AF(e.target.value)}
+        >
+          <option value="">Все счета</option>
+          {s.accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} · {a.currency}
+            </option>
+          ))}
+        </Select>
+        {historyDate && (
+          <p>
+            Операции до {historyDate}{' '}
+            <button className="text-btn" onClick={() => HD('')}>
+              Показать все даты
+            </button>
+          </p>
+        )}
         <Input
           aria-label="Поиск по журналу"
           placeholder="Поиск по описанию или дате"
@@ -505,16 +632,36 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           <tbody>
             {[...s.operations]
               .reverse()
+              .filter(
+                (o) =>
+                  !accountFilter ||
+                  o.account === accountFilter ||
+                  o.to === accountFilter,
+              )
+              .filter((o) => !historyDate || o.date <= historyDate)
               .filter((o) => (o.title + ' ' + o.date).includes(filter))
               .map((o) => (
                 <tr key={o.id}>
                   <td>{o.date}</td>
                   <td>{o.title}</td>
                   <td>{labels[o.type]}</td>
-                  <td>{(o.amount / 100).toFixed(2)}</td>
-                  <td>{money(o.usd)}</td>
                   <td>
-                    <button className="text-btn" onClick={() => Edit(o)}>
+                    {hidden
+                      ? '••••••'
+                      : `${['opening', 'adjustment'].includes(o.type) && o.direction === -1 ? '−' : ''}${(o.amount / 100).toFixed(2)}`}
+                  </td>
+                  <td>{display(o.usd)}</td>
+                  <td>
+                    <button
+                      className="text-btn"
+                      onClick={() => {
+                        Edit(o);
+                        OperationType(o.type);
+                        document
+                          .getElementById('operation-form')
+                          ?.scrollIntoView({ behavior: 'smooth' });
+                      }}
+                    >
                       Изменить
                     </button>
                     <button

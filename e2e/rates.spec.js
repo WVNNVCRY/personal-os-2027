@@ -206,7 +206,11 @@ test('refresh revalues balances but preserves old expenses and description-only 
   await expect(usd(page)).toHaveText('100,00 RUB');
   const account = form(page, 'Добавить счёт');
   await account.getByLabel('Название', { exact: true }).fill('FX account');
-  await account.getByLabel('Валюта', { exact: true }).fill('EUR');
+  await choose(
+    page,
+    account.getByRole('combobox', { name: 'Валюта', exact: true }),
+    'EUR',
+  );
   await account.getByLabel('Начальный остаток').fill('100');
   await account.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(metric(page, 'Активы')).toHaveText('$125.00');

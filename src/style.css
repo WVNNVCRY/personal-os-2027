@@ -1447,3 +1447,122 @@ footer span {
     flex-wrap: wrap;
   }
 }
+
+/* Accounts: equal card rhythm and independent drag handles. */
+.accounts-section {
+  margin: 24px 0;
+}
+.accounts-toolbar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 12px;
+}
+.accounts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.account-card {
+  border: 1px solid var(--line);
+  border-top: 4px solid var(--account-color);
+  border-radius: 16px;
+  background: var(--panel);
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.account-card-heading {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.account-card-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+.account-card h4 {
+  margin: 0 0 5px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+.account-icon {
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--account-color) 15%, transparent);
+  font-size: 24px;
+}
+.account-balance {
+  font-size: clamp(22px, 2.4vw, 30px);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.account-card small,
+.muted {
+  color: var(--muted);
+}
+.account-note {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: auto;
+}
+.account-actions .text-btn {
+  padding: 7px 0;
+  margin-right: 12px;
+}
+.account-actions .secondary-btn {
+  padding: 9px 12px;
+  font-size: 12px;
+}
+.drag-handle {
+  cursor: grab;
+  font-size: 24px;
+  touch-action: none;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.account-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+}
+.account-checkbox input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--account-color, #6366f1);
+}
+.privacy-toggle {
+  margin-bottom: 18px;
+}
+.amounts-masked {
+  visibility: hidden;
+  position: relative;
+}
+.amounts-masked::after {
+  content: 'Суммы скрыты';
+  visibility: visible;
+  position: absolute;
+  inset: 0;
+  color: var(--muted);
+}
+@media (max-width: 760px) {
+  .account-card {
+    padding: 18px;
+  }
+  .accounts-toolbar {
+    grid-template-columns: 1fr;
+  }
+}

@@ -41,7 +41,9 @@ self.addEventListener('fetch', (event) => {
       .catch(async () => {
         const cache = await caches.open(CACHE);
         return (
-          (await cache.match(event.request)) ||
+          // The app shell is public and same-origin. Precache requests and
+          // module requests can carry different Origin headers (Vary: Origin).
+          (await cache.match(event.request, { ignoreVary: true })) ||
           (event.request.mode === 'navigate' &&
             (await cache.match(new URL('index.html', scope)))) ||
           Response.error()

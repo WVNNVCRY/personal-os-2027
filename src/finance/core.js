@@ -9,6 +9,7 @@ export const empty = () => ({
 });
 export const id = () => crypto.randomUUID();
 export function minor(value) {
+  value = String(value).trim().replace(',', '.');
   if (!/^-?\d+(\.\d{1,2})?$/.test(String(value)))
     throw Error('Введите сумму с точностью до цента');
   const [a, b = ''] = String(value).replace('-', '').split('.');
@@ -32,14 +33,19 @@ export function balances(s) {
   );
   let income = 0,
     expense = 0,
-    cashflow = 0;
+    cashflow = 0,
+    adjustments = 0;
   for (const o of s.operations) {
     const d = debts[o.debt];
     const n = o.amount;
     const u = o.usd;
     switch (o.type) {
+      case 'adjustment':
+        accounts[o.account] += n * o.direction;
+        adjustments += u * o.direction;
+        break;
       case 'opening':
-        accounts[o.account] += n;
+        accounts[o.account] += n * (o.direction ?? 1);
         break;
       case 'income':
         accounts[o.account] += n;
@@ -88,7 +94,7 @@ export function balances(s) {
         throw Error('Неизвестный тип операции');
     }
   }
-  return { accounts, debts, income, expense, cashflow };
+  return { accounts, debts, income, expense, cashflow, adjustments };
 }
 export function validate(s) {
   if (s.rates?.USD !== '1') throw Error('Базовый курс USD должен быть 1');
@@ -113,10 +119,22 @@ export function validate(s) {
     )
       throw Error('Некорректная операция');
     for (const a of [...s.accounts, ...s.debts]) usd(0, a.currency, s);
+    if (
+      o.type === 'adjustment' &&
+      (![1, -1].includes(o.direction) || !o.title?.trim())
+    )
+      throw Error('Укажите направление и причину корректировки');
+    if (
+      o.type === 'opening' &&
+      o.direction !== undefined &&
+      ![1, -1].includes(o.direction)
+    )
+      throw Error('Некорректный начальный остаток');
     const account = s.accounts.find((a) => a.id === o.account),
       debt = s.debts.find((d) => d.id === o.debt);
     if (
       [
+        'adjustment',
         'opening',
         'income',
         'expense',
@@ -174,6 +192,12 @@ export function validate(s) {
       ...s,
       operations: chronological.operations.slice(0, i),
     });
+    for (const account of s.accounts) {
+      if (account.allowNegative === false && b.accounts[account.id] < 0)
+        throw Error(
+          `Недостаточно средств: ${account.name}, после операции ${chronological.operations[i - 1].date}`,
+        );
+    }
     if (
       Object.values(b.debts).some(
         (d) => d.principal < 0 || d.interest < 0 || d.fees < 0,
@@ -213,7 +237,10 @@ export function add(s, o) {
       {
         id: id(),
         date: new Date().toLocaleDateString('en-CA'),
-        order: Date.now(),
+        order: s.operations.reduce(
+          (latest, item) => Math.max(latest, (item.order || 0) + 1),
+          Date.now(),
+        ),
         ...o,
         usd: usd(o.amount, currency, s),
       },

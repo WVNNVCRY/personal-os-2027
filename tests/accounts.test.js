@@ -1,0 +1,178 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { empty, add, balances, revise, validate } from '../src/finance/core.js';
+import {
+  saveAccount,
+  archiveAccount,
+  deleteAccount,
+  reorderAccounts,
+  reconcile,
+  reconciliationStatus,
+  balanceAt,
+  replaceAdjustment,
+  today,
+} from '../src/finance/accounts.js';
+const fields = {
+  name: '  Карта  ',
+  currency: 'USD',
+  type: 'Дебетовая карта',
+  balance: '100,00',
+  date: '2026-01-01',
+  color: '#0891b2',
+  icon: '🏦',
+};
+const create = (s = empty(), f = {}) => saveAccount(s, { ...fields, ...f });
+const op = (s, o) => add(s, { date: '2026-01-02', ...o });
+test('account creation, metadata editing, currency lock and unused deletion', () => {
+  let s = create(),
+    a = s.accounts[0];
+  assert.equal(a.name, 'Карта');
+  assert.equal(a.allowNegative, false);
+  assert.equal(balances(s).income, 0);
+  s = saveAccount(s, { ...fields, name: 'Новая', note: 'Тест' }, a.id);
+  assert.equal(s.accounts[0].id, a.id);
+  assert.equal(balances(s).accounts[a.id], 10000);
+  assert.throws(
+    () => saveAccount(s, { ...fields, currency: 'EUR' }, a.id),
+    /Валюта/,
+  );
+  assert.throws(() => deleteAccount(s, a.id), /история/);
+  assert.throws(() => create(s, { name: ' ' }));
+  assert.throws(() => create(s, { type: 'credit' }));
+  assert.throws(() => create(s, { currency: 'XYZ' }));
+  assert.throws(() => saveAccount(s, fields, 'missing'));
+  s = create(empty(), { balance: '0' });
+  a = s.accounts[0];
+  s.rates.EUR = '1.1';
+  s = saveAccount(s, { ...fields, currency: 'EUR' }, a.id);
+  assert.equal(s.accounts[0].currency, 'EUR');
+  assert.equal(deleteAccount(s, a.id).accounts.length, 0);
+});
+test('account overdraft validation replays backdated edits and deletion; legacy unaffected', () => {
+  let s = create();
+  const a = s.accounts[0].id;
+  s = op(s, { type: 'expense', account: a, amount: 9000 });
+  assert.throws(
+    () => op(s, { type: 'expense', account: a, amount: 2000 }),
+    /Недостаточно/,
+  );
+  assert.throws(
+    () => revise(s, s.operations[0].id, { amount: 5000 }),
+    /Недостаточно/,
+  );
+  assert.throws(
+    () => validate({ ...s, operations: s.operations.slice(1) }),
+    /Недостаточно/,
+  );
+  assert.throws(
+    () => op(s, { type: 'expense', account: a, amount: 1, date: '2025-12-01' }),
+    /Недостаточно/,
+  );
+  s = saveAccount(s, { ...fields, allowNegative: 'on' }, a);
+  s = op(s, { type: 'expense', account: a, amount: 2000 });
+  assert.equal(balances(s).accounts[a], -1000);
+  s.accounts[0].allowNegative = undefined;
+  validate(s);
+});
+test('account history replay preserves transfer and repayment invariants', () => {
+  let s = create(empty(), { balance: '10000' });
+  const a = s.accounts[0].id;
+  s = create(s, { name: 'Второй', balance: '0' });
+  const b = s.accounts[1].id;
+  s = op(s, { type: 'expense', account: a, amount: 150000 });
+  const expense = s.operations.at(-1).id;
+  s = op(s, { type: 'income', account: a, amount: 300000 });
+  s = op(s, {
+    type: 'transfer',
+    account: a,
+    to: b,
+    amount: 200000,
+    received: 200000,
+  });
+  assert.equal(balances(s).accounts[a], 950000);
+  assert.equal(balances(s).cashflow, 150000);
+  s = revise(s, expense, { amount: 200000 });
+  assert.equal(balances(s).accounts[a], 900000);
+  s = validate({
+    ...s,
+    operations: s.operations.filter((o) => o.id !== expense),
+  });
+  assert.equal(balances(s).accounts[a], 1100000);
+  s = archiveAccount(s, b);
+  assert.equal(s.accounts[1].archived, true);
+  assert.equal(balances(s).accounts[b], 200000);
+  s = archiveAccount(s, b);
+  assert.equal(s.accounts[1].archived, false);
+  s = reorderAccounts(s, b, a);
+  assert.equal(s.accounts[0].id, b);
+  assert.throws(() => reorderAccounts(s, 'missing', b));
+});
+test('reconciliation end-of-day, neutral corrections, invalidation and replacement', () => {
+  let s = create();
+  const a = s.accounts[0].id;
+  assert.equal(balanceAt(s, a, '2025-01-01'), 0);
+  assert.throws(
+    () => reconcile(s, a, '2026-01-02', '98', '', false),
+    /не совпадают/,
+  );
+  assert.throws(() => reconcile(s, a, '2026-01-02', '98', '', true), /причину/);
+  assert.throws(() => reconcile(s, a, '2099-01-01', '98', '', true), /дату/);
+  s = reconcile(s, a, '2026-01-02', '98', 'Неизвестное списание', true);
+  const correction = s.operations.at(-1);
+  assert.equal(correction.direction, -1);
+  assert.equal(balances(s).accounts[a], 9800);
+  assert.equal(balances(s).expense, 0);
+  assert.equal(balances(s).cashflow, 0);
+  assert.equal(reconciliationStatus(s, s.reconciliations[0]), 'Сверено');
+  const renamed = revise(s, correction.id, { title: 'Новая причина' });
+  assert.equal(
+    reconciliationStatus(renamed, renamed.reconciliations[0]),
+    'Сверено',
+  );
+  assert.throws(
+    () => replaceAdjustment(s, correction.id, { type: 'income', amount: 200 }),
+    /сохранять/,
+  );
+  assert.throws(
+    () => replaceAdjustment(s, correction.id, { type: 'transfer' }),
+    /реальный/,
+  );
+  s = replaceAdjustment(s, correction.id, {
+    type: 'expense',
+    amount: 200,
+    title: 'Комиссия',
+  });
+  assert.equal(balances(s).accounts[a], 9800);
+  assert.equal(balances(s).expense, 200);
+  assert.equal(balances(s).cashflow, -200);
+  assert.equal(
+    reconciliationStatus(s, s.reconciliations[0]),
+    'Требует повторной сверки',
+  );
+  s = reconcile(s, a, '2026-01-03', '98', '');
+  assert.equal(reconciliationStatus(s, s.reconciliations.at(-1)), 'Сверено');
+  s = reconcile(s, a, '2026-01-04', '99', 'Найден остаток', true);
+  assert.equal(balances(s).accounts[a], 9900);
+  assert.throws(() =>
+    op(s, {
+      type: 'adjustment',
+      account: a,
+      amount: 1,
+      direction: 0,
+      title: 'bad',
+    }),
+  );
+  assert.ok(today().match(/^\d{4}-\d{2}-\d{2}$/));
+});
+
+test('negative opening requires explicit overdraft and remains neutral', () => {
+  assert.throws(() => create(empty(), { balance: '-10' }), /Недостаточно/);
+  const s = create(empty(), { balance: '-10', allowNegative: 'on' }),
+    a = s.accounts[0].id;
+  assert.equal(balances(s).accounts[a], -1000);
+  assert.equal(balances(s).income, 0);
+  assert.equal(balances(s).cashflow, 0);
+  assert.throws(() =>
+    op(s, { type: 'opening', account: a, amount: 0, direction: 0 }),
+  );
+});
