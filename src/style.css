@@ -1662,6 +1662,58 @@ footer span {
   display: grid;
   gap: 24px;
 }
+.account-details-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.account-details-primary {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.account-details-secondary {
+  min-width: 0;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+}
+.account-details-secondary h3 {
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+.account-details-secondary .account-detail-facts {
+  gap: 16px;
+}
+.account-details-secondary .account-detail-facts > div {
+  grid-template-columns: 1fr;
+  gap: 5px;
+}
+.account-details-secondary dt {
+  font-size: 12px;
+}
+.account-details-primary .account-detail-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.account-details-primary .account-detail-actions button {
+  justify-content: center;
+  min-height: 42px;
+  padding: 10px 12px;
+}
+.account-details > .account-management {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+@media (max-width: 650px) {
+  .account-details-overview {
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+}
 .account-details-identity {
   display: flex;
   align-items: center;

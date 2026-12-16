@@ -538,56 +538,92 @@ export function AccountDetails({
           {notice}
         </p>
       )}
-      <div
-        className="account-details-identity"
-        style={{ '--account-color': a.color || colors[0] }}
-      >
-        <span className="account-icon" aria-hidden="true">
-          {a.icon || icons[0]}
-        </span>
-        <div>
-          <h3>{a.name}</h3>
-          <p>
-            {a.type} · {a.currency}
-            {a.archived ? ' · Архив' : ''}
-          </p>
+      <div className="account-details-overview">
+        <div className="account-details-primary">
+          <div
+            className="account-details-identity"
+            style={{ '--account-color': a.color || colors[0] }}
+          >
+            <span className="account-icon" aria-hidden="true">
+              {a.icon || icons[0]}
+            </span>
+            <div>
+              <h3>{a.name}</h3>
+              <p>
+                {a.type} · {a.currency}
+                {a.archived ? ' · Архив' : ''}
+              </p>
+            </div>
+          </div>
+          <div className="account-details-balance">
+            <small>Текущий остаток</small>
+            <strong>{show(b.accounts[a.id], a.currency)}</strong>
+            {a.currency !== 'USD' && (
+              <>
+                <span>≈ {equivalent}</span>
+                <small>
+                  {source}
+                  {quote?.asOf || quote?.fetchedAt
+                    ? ` · ${new Date(quote.asOf || quote.fetchedAt).toLocaleString('ru-RU')}`
+                    : ''}
+                  {stale ? ' · Курс устарел' : ''}
+                </small>
+              </>
+            )}
+          </div>
+          {!a.archived && (
+            <div className="account-detail-actions">
+              {accountActions(s, a)
+                .filter(([action]) =>
+                  ['income', 'expense', 'transfer', 'repayment'].includes(
+                    action,
+                  ),
+                )
+                .map(([action, label]) => (
+                  <button
+                    key={action}
+                    type="button"
+                    className="secondary-btn"
+                    disabled={busy}
+                    onClick={() => onAction(action)}
+                  >
+                    {label}
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
+        <section
+          className="account-details-secondary"
+          aria-label="Сведения о счёте"
+        >
+          <h3>Сведения о счёте</h3>
+          <dl className="account-detail-facts">
+            <div>
+              <dt>Примечание</dt>
+              <dd>{a.note || 'Не указано'}</dd>
+            </div>
+            <div>
+              <dt>Отрицательный баланс</dt>
+              <dd>{a.allowNegative === false ? 'Запрещён' : 'Разрешён'}</dd>
+            </div>
+            <div>
+              <dt>Последняя сверка</dt>
+              <dd>
+                {last ? (
+                  <>
+                    {reconciliationStatus(s, last)} · {last.date}
+                    <br />
+                    Подтверждённый остаток: {show(last.actual, a.currency)}
+                  </>
+                ) : (
+                  'Счёт ещё не сверялся'
+                )}
+              </dd>
+            </div>
+          </dl>{' '}
+        </section>
       </div>
-      <div className="account-details-balance">
-        <small>Текущий остаток</small>
-        <strong>{show(b.accounts[a.id], a.currency)}</strong>
-        {a.currency !== 'USD' && (
-          <>
-            <span>≈ {equivalent}</span>
-            <small>
-              {source}
-              {quote?.asOf || quote?.fetchedAt
-                ? ` · ${new Date(quote.asOf || quote.fetchedAt).toLocaleString('ru-RU')}`
-                : ''}
-              {stale ? ' · Курс устарел' : ''}
-            </small>
-          </>
-        )}
-      </div>
-      {!a.archived && (
-        <div className="account-detail-actions">
-          {accountActions(s, a)
-            .filter(([action]) =>
-              ['income', 'expense', 'transfer', 'repayment'].includes(action),
-            )
-            .map(([action, label]) => (
-              <button
-                key={action}
-                type="button"
-                className="secondary-btn"
-                disabled={busy}
-                onClick={() => onAction(action)}
-              >
-                {label}
-              </button>
-            ))}
-        </div>
-      )}
       <section aria-label="Последние операции">
         <div className="account-section-heading">
           <h3>Последние операции</h3>
@@ -627,30 +663,7 @@ export function AccountDetails({
           })}
         </ul>
       </section>
-      <dl className="account-detail-facts">
-        <div>
-          <dt>Примечание</dt>
-          <dd>{a.note || 'Не указано'}</dd>
-        </div>
-        <div>
-          <dt>Отрицательный баланс</dt>
-          <dd>{a.allowNegative === false ? 'Запрещён' : 'Разрешён'}</dd>
-        </div>
-        <div>
-          <dt>Последняя сверка</dt>
-          <dd>
-            {last ? (
-              <>
-                {reconciliationStatus(s, last)} · {last.date}
-                <br />
-                Подтверждённый остаток: {show(last.actual, a.currency)}
-              </>
-            ) : (
-              'Счёт ещё не сверялся'
-            )}
-          </dd>
-        </div>
-      </dl>
+
       <div className="account-management">
         {accountActions(s, a)
           .filter(

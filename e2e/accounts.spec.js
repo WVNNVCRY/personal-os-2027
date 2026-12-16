@@ -296,6 +296,39 @@ for (const theme of ['dark', 'light'])
       expect(
         await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
       ).toBeLessThanOrEqual(1);
+      const positions = await dialog.evaluate((el) => {
+        const box = (selector) => {
+          const r = el.querySelector(selector).getBoundingClientRect();
+          return {
+            left: r.left,
+            right: r.right,
+            top: r.top,
+            bottom: r.bottom,
+            width: r.width,
+          };
+        };
+        return {
+          primary: box('.account-details-primary'),
+          facts: box('.account-details-secondary'),
+          overview: box('.account-details-overview'),
+          recent: box('section[aria-label="Последние операции"]'),
+        };
+      });
+      if (width > 650) {
+        expect(
+          Math.abs(positions.primary.top - positions.facts.top),
+        ).toBeLessThanOrEqual(1);
+        expect(positions.facts.left).toBeGreaterThan(positions.primary.right);
+      } else
+        expect(positions.facts.top).toBeGreaterThanOrEqual(
+          positions.primary.bottom,
+        );
+      expect(positions.recent.top).toBeGreaterThanOrEqual(
+        Math.max(positions.primary.bottom, positions.facts.bottom),
+      );
+      expect(
+        Math.abs(positions.recent.width - positions.overview.width),
+      ).toBeLessThanOrEqual(1);
     }
   });
 
