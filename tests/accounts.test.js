@@ -11,6 +11,7 @@ import {
   balanceAt,
   replaceAdjustment,
   today,
+  transferQuote,
 } from '../src/finance/accounts.js';
 const fields = {
   name: '  Карта  ',
@@ -175,4 +176,21 @@ test('negative opening requires explicit overdraft and remains neutral', () => {
   assert.throws(() =>
     op(s, { type: 'opening', account: a, amount: 0, direction: 0 }),
   );
+});
+
+test('transfer quote uses exact decimal rates and a single rounding', () => {
+  let s = create();
+  const a = s.accounts[0].id;
+  s = create(s, { name: 'Вторая', balance: '0' });
+  const b = s.accounts[1].id;
+  assert.equal(transferQuote(s, a, b, 101), 101);
+  s.accounts[1].currency = 'EUR';
+  s.rates.EUR = '1.25';
+  assert.equal(transferQuote(s, a, b, 10000), 8000);
+  assert.equal(transferQuote(s, b, a, 101), 126);
+  assert.throws(() => transferQuote(s, a, a, 100));
+  delete s.rates.EUR;
+  assert.throws(() => transferQuote(s, a, b, 100));
+  s.rates.EUR = '999999999';
+  assert.throws(() => transferQuote(s, a, b, 1));
 });

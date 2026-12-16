@@ -184,3 +184,30 @@ export function replaceAdjustment(s, operationId, changes) {
     throw Error('Замена должна сохранять влияние на остаток');
   return next;
 }
+
+export function transferQuote(s, source, destination, amount) {
+  const from = s.accounts.find((a) => a.id === source),
+    to = s.accounts.find((a) => a.id === destination);
+  if (
+    !from ||
+    !to ||
+    source === destination ||
+    !Number.isSafeInteger(amount) ||
+    amount <= 0
+  )
+    throw Error('Выберите два разных счёта и положительную сумму');
+  const rate = (currency) => {
+    const value = String(s.rates[currency] || '');
+    if (!/^\d+(\.\d{1,8})?$/.test(value) || Number(value) <= 0)
+      throw Error('Нет сохранённого курса ' + currency);
+    const [whole, fraction = ''] = value.split('.');
+    return BigInt(whole + fraction.padEnd(8, '0'));
+  };
+  if (from.currency === to.currency) return amount;
+  const denominator = rate(to.currency),
+    numerator = BigInt(amount) * rate(from.currency);
+  const received = Number((numerator + denominator / 2n) / denominator);
+  if (!Number.isSafeInteger(received) || received <= 0)
+    throw Error('Сумма перевода вне допустимого диапазона');
+  return received;
+}

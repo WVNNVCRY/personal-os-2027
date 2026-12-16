@@ -147,7 +147,8 @@ test('quick operations, overdraft, reconciliation and replacement update one led
     'Вторая',
   );
   await f.getByLabel('Сумма', { exact: true }).fill('20');
-  await f.getByLabel('Получено при переводе').fill('20');
+  await f.getByRole('button', { name: 'Подставить сумму по курсу' }).click();
+  await expect(f.getByLabel('Получено при переводе')).toHaveValue('20.00');
   await f.getByRole('button', { name: 'Сохранить операцию' }).click();
   await expect(
     card(page, 'Основная').locator('.account-balance'),

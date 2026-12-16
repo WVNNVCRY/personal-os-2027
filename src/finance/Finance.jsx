@@ -1,6 +1,6 @@
 import { Eye, EyeOff } from 'lucide-react';
 import Accounts, { AccountForm } from './Accounts.jsx';
-import { replaceAdjustment } from './accounts.js';
+import { replaceAdjustment, transferQuote } from './accounts.js';
 import RatesPanel from './RatesPanel';
 import Select from '../components/Select';
 import Input from '../components/Input';
@@ -574,6 +574,30 @@ export default function Finance({ state: s, onChange, rateStatus }) {
               ),
           )}
         </div>
+        {operationType === 'transfer' && (
+          <p>
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={(e) => {
+                try {
+                  const form = e.currentTarget.form,
+                    f = Object.fromEntries(new FormData(form));
+                  form.elements.received.value = (
+                    transferQuote(s, f.account, f.to, minor(f.amount)) / 100
+                  ).toFixed(2);
+                  E('');
+                } catch (error) {
+                  E(error.message);
+                }
+              }}
+            >
+              Подставить сумму по курсу
+            </button>{' '}
+            Справочный расчёт; укажите фактически полученную сумму, если банк
+            применил другой курс.
+          </p>
+        )}
         <div className="form-actions">
           <button className="primary-btn">Сохранить операцию</button>
           {edit && (
