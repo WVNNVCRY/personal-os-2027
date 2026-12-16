@@ -1,28 +1,25 @@
 import FinanceDialog from '../components/FinanceDialog';
-import { useRef, useCallback } from 'react';
+import { useRef } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import Accounts, { AccountForm } from './Accounts.jsx';
-import { replaceAdjustment, transferQuote } from './accounts.js';
+import Accounts, {
+  AccountForm,
+  AccountDetails,
+  AccountMaintenance,
+} from './Accounts.jsx';
+import {
+  replaceAdjustment,
+  transferQuote,
+  archiveAccount,
+  deleteAccount,
+} from './accounts.js';
 import RatesPanel from './RatesPanel';
 import Select from '../components/Select';
 import Input from '../components/Input';
 import React, { useState } from 'react';
 import { add, balances, id, minor, minimum, revise, usd } from './core';
 import { mutate } from './store';
-const labels = {
-  adjustment: 'Корректировка остатка',
-  opening: 'Начальный остаток',
-  income: 'Доход',
-  expense: 'Расход',
-  refund: 'Возврат на счёт',
-  transfer: 'Перевод',
-  debtOpening: 'Начальный долг',
-  purchase: 'Покупка по кредитке',
-  creditRefund: 'Возврат на кредитку',
-  interest: 'Фактические проценты',
-  fees: 'Фактическая комиссия',
-  repayment: 'Погашение',
-};
+import { operationLabels as labels } from './operation-labels.js';
+
 const money = (n) =>
   new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
     n / 100,
@@ -35,29 +32,42 @@ export default function Finance({ state: s, onChange, rateStatus }) {
     [draft, Draft] = useState(null),
     [operationType, OperationType] = useState('expense'),
     [historyDate, HD] = useState(''),
-    [operationModal, OperationModal] = useState(false),
-    [historyModal, HistoryModal] = useState(false),
-    [accountDialogOpen, AccountDialogOpen] = useState(false),
+    [accountWindow, SetAccountWindow] = useState(null),
     [busy, Busy] = useState(false);
   const saving = useRef(false);
-  const dialogChange = useCallback((open) => {
-    AccountDialogOpen(open);
-    if (open) E('');
-  }, []);
+  const operationModal = accountWindow?.screen === 'operation';
+  const historyModal = accountWindow?.screen === 'history';
   const hidden = !!s?.preferences?.hideAmounts;
   const display = (n) => (hidden ? '••••••' : money(n));
+  const backToDetails = (notice = '') => {
+    E('');
+    Edit(null);
+    Draft(null);
+    OperationType('expense');
+    SetAccountWindow((previous) =>
+      previous ? { ...previous, screen: 'details', notice } : previous,
+    );
+  };
+  const closeAccount = () => {
+    if (saving.current) return;
+    SetAccountWindow(null);
+    Draft(null);
+    Edit(null);
+    E('');
+  };
   const quick = (type, account) => {
     Edit(null);
     OperationType(type);
     Draft({ type, account, key: Date.now() });
     E('');
-    OperationModal(true);
+    SetAccountWindow({ id: account, screen: 'operation', notice: '' });
   };
   const history = (account, date = '') => {
     AF(account);
     HD(date);
+    F('');
     E('');
-    HistoryModal(true);
+    SetAccountWindow({ id: account, screen: 'history', notice: '' });
   };
   if (!s) return <p>Открытие IndexedDB…</p>;
   const b = balances(s);
@@ -77,6 +87,40 @@ export default function Finance({ state: s, onChange, rateStatus }) {
       saving.current = false;
       Busy(false);
     }
+  };
+  const openAccount = async (account, action = 'details', options = {}) => {
+    if (saving.current) return;
+    E('');
+    if (['income', 'expense', 'transfer', 'repayment'].includes(action)) {
+      quick(action, account);
+      return;
+    }
+    if (action === 'history') {
+      history(account, options.date || '');
+      return;
+    }
+    if (action === 'archive') {
+      if (await apply((x) => archiveAccount(x, account)))
+        SetAccountWindow((previous) =>
+          previous
+            ? {
+                ...previous,
+                screen: 'details',
+                notice: 'Статус счёта обновлён',
+              }
+            : null,
+        );
+      return;
+    }
+    if (action === 'delete') {
+      if (
+        window.confirm('Удалить неиспользованный счёт?') &&
+        (await apply((x) => deleteAccount(x, account)))
+      )
+        closeAccount();
+      return;
+    }
+    SetAccountWindow({ id: account, screen: action, notice: '' });
   };
   const submit = (fn, onSuccess) => async (e) => {
     e.preventDefault();
@@ -187,18 +231,15 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           return next;
         },
         () => {
-          Draft(null);
-          Edit(null);
-          OperationModal(false);
+          if (operationModal) backToDetails('Операция сохранена');
+          else {
+            Draft(null);
+            Edit(null);
+          }
         },
       )}
     >
       <h3>{edit ? 'Редактировать операцию' : 'Новая операция'}</h3>
-      {operationModal && error && (
-        <p className="hint-box" role="alert">
-          {error}
-        </p>
-      )}
       <p>
         {operationModal
           ? operationType === 'repayment'
@@ -405,7 +446,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             onClick={() => {
               Edit(null);
               Draft(null);
-              OperationModal(false);
+              backToDetails();
               OperationType('expense');
             }}
           >
@@ -418,14 +459,10 @@ export default function Finance({ state: s, onChange, rateStatus }) {
   const journal = (
     <div className="panel table-panel" id="finance-journal">
       <h3>Единый журнал</h3>
-      {historyModal && error && (
-        <p className="hint-box" role="alert">
-          {error}
-        </p>
-      )}
       <Select
         aria-label="Счёт в журнале"
-        value={accountFilter}
+        value={historyModal ? accountWindow.id : accountFilter}
+        disabled={historyModal}
         onChange={(e) => AF(e.target.value)}
       >
         <option value="">Все счета</option>
@@ -465,9 +502,10 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             .reverse()
             .filter(
               (o) =>
-                !accountFilter ||
-                o.account === accountFilter ||
-                o.to === accountFilter,
+                !(historyModal ? accountWindow.id : accountFilter) ||
+                o.account ===
+                  (historyModal ? accountWindow.id : accountFilter) ||
+                o.to === (historyModal ? accountWindow.id : accountFilter),
             )
             .filter((o) => !historyDate || o.date <= historyDate)
             .filter((o) => (o.title + ' ' + o.date).includes(filter))
@@ -490,8 +528,11 @@ export default function Finance({ state: s, onChange, rateStatus }) {
                       OperationType(o.type);
                       E('');
                       if (historyModal) {
-                        HistoryModal(false);
-                        OperationModal(true);
+                        SetAccountWindow((previous) => ({
+                          ...previous,
+                          screen: 'operation',
+                          notice: '',
+                        }));
                       } else
                         document
                           .getElementById('operation-form')
@@ -539,7 +580,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         {hidden ? <Eye size={16} /> : <EyeOff size={16} />}{' '}
         {hidden ? 'Показать суммы' : 'Скрыть суммы'}
       </button>
-      {error && !operationModal && !historyModal && !accountDialogOpen && (
+      {error && !accountWindow && (
         <div role="alert" className="hint-box">
           {error}
         </div>
@@ -583,11 +624,8 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         state={s}
         apply={apply}
         hidden={hidden}
-        onQuick={quick}
-        onHistory={history}
-        error={error}
         busy={busy}
-        onDialogChange={dialogChange}
+        onOpen={openAccount}
       />
       <form
         className="panel form-panel"
@@ -753,39 +791,62 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         <button className="secondary-btn">Добавить</button>
         <p>{s.categories.map((c) => c.name).join(' · ')}</p>
       </form>
-      {operationModal ? (
+      {!operationModal && operationForm}
+      {!historyModal && journal}
+      {accountWindow && (
         <FinanceDialog
-          title={
-            edit
-              ? 'Изменить операцию'
-              : `${labels[operationType]} · ${s.accounts.find((a) => a.id === draft?.account)?.name || 'Счёт'}`
+          title={`${accountWindow.screen === 'details' ? 'Счёт' : accountWindow.screen === 'operation' ? (edit ? 'Изменить операцию' : labels[operationType]) : { edit: 'Редактировать счёт', opening: 'Начальный остаток', check: 'Сверка остатка', history: 'Операции' }[accountWindow.screen]} · ${s.accounts.find((a) => a.id === accountWindow.id)?.name || 'Счёт'}`}
+          busy={busy}
+          onClose={closeAccount}
+          onBack={
+            accountWindow.screen === 'details'
+              ? undefined
+              : () => backToDetails()
           }
-          busy={busy}
-          onClose={() => {
-            OperationModal(false);
-            Draft(null);
-            Edit(null);
-            E('');
-          }}
+          viewKey={`${accountWindow.id}:${accountWindow.screen}:${edit?.id || ''}`}
         >
-          {operationForm}
+          {error && (
+            <p className="hint-box" role="alert">
+              {error}
+            </p>
+          )}
+          {!s.accounts.some((a) => a.id === accountWindow.id) ? (
+            <p>
+              Счёт больше не существует. Закройте окно, чтобы вернуться к
+              списку.
+            </p>
+          ) : accountWindow.screen === 'details' ? (
+            <AccountDetails
+              state={s}
+              accountId={accountWindow.id}
+              hidden={hidden}
+              busy={busy}
+              notice={accountWindow.notice}
+              onAction={(action, options) =>
+                openAccount(accountWindow.id, action, options)
+              }
+            />
+          ) : operationModal ? (
+            operationForm
+          ) : historyModal ? (
+            journal
+          ) : (
+            <AccountMaintenance
+              key={`${accountWindow.id}:${accountWindow.screen}`}
+              screen={accountWindow.screen}
+              accountId={accountWindow.id}
+              state={s}
+              apply={apply}
+              hidden={hidden}
+              busy={busy}
+              onBack={() => backToDetails()}
+              onSaved={backToDetails}
+              onAction={(action, options) =>
+                openAccount(accountWindow.id, action, options)
+              }
+            />
+          )}
         </FinanceDialog>
-      ) : (
-        operationForm
-      )}
-      {historyModal ? (
-        <FinanceDialog
-          title={`Операции · ${s.accounts.find((a) => a.id === accountFilter)?.name || 'Счёт'}`}
-          busy={busy}
-          onClose={() => {
-            HistoryModal(false);
-            E('');
-          }}
-        >
-          {journal}
-        </FinanceDialog>
-      ) : (
-        journal
       )}
     </>
   );

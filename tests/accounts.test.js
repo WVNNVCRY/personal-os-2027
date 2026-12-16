@@ -12,6 +12,9 @@ import {
   replaceAdjustment,
   today,
   transferQuote,
+  accountMovement,
+  recentAccountOperations,
+  accountActions,
 } from '../src/finance/accounts.js';
 const fields = {
   name: '  Карта  ',
@@ -193,4 +196,77 @@ test('transfer quote uses exact decimal rates and a single rounding', () => {
   assert.throws(() => transferQuote(s, a, b, 100));
   s.rates.EUR = '999999999';
   assert.throws(() => transferQuote(s, a, b, 1));
+});
+
+test('account details show native signed movements and the five latest dates without changing the journal', () => {
+  let s = create();
+  const a = s.accounts[0].id;
+  s = create(s, { name: 'Получатель', balance: '0' });
+  const b = s.accounts[1].id;
+  s.accounts[1].currency = 'EUR';
+  s.rates.EUR = '1.25';
+  for (const [date, type, amount] of [
+    ['2026-01-03', 'expense', 100],
+    ['2026-01-04', 'income', 200],
+    ['2026-01-05', 'refund', 50],
+    ['2026-01-06', 'expense', 100],
+    ['2026-01-02', 'income', 500],
+  ])
+    s = add(s, { date, type, amount, account: a, title: date });
+  s = add(s, {
+    date: '2026-01-07',
+    type: 'transfer',
+    account: a,
+    to: b,
+    amount: 2500,
+    received: 2000,
+  });
+  const transfer = s.operations.at(-1);
+  assert.equal(accountMovement(transfer, a), -2500);
+  assert.equal(accountMovement(transfer, b), 2000);
+  const original = s.operations.map((o) => o.id);
+  const recent = recentAccountOperations(s, a);
+  assert.equal(recent.length, 5);
+  assert.deepEqual(
+    recent.map((o) => o.date),
+    ['2026-01-07', '2026-01-06', '2026-01-05', '2026-01-04', '2026-01-03'],
+  );
+  assert.deepEqual(
+    s.operations.map((o) => o.id),
+    original,
+  );
+  assert.equal(recentAccountOperations(s, 'missing').length, 0);
+  assert.equal(
+    s.operations.reduce((sum, o) => sum + (accountMovement(o, a) ?? 0), 0),
+    balances(s).accounts[a],
+  );
+  for (const [operation, expected] of [
+    [{ type: 'repayment', account: a, amount: 500, cash: 625 }, -625],
+    [{ type: 'adjustment', account: a, amount: 10, direction: -1 }, -10],
+    [{ type: 'opening', account: a, amount: 10, direction: -1 }, -10],
+    [{ type: 'purchase', account: a, amount: 10 }, null],
+    [{ type: 'expense', account: b, amount: 10 }, null],
+  ])
+    assert.equal(accountMovement(operation, a), expected);
+  s.operations.push({
+    ...transfer,
+    id: 'later-same-day',
+    order: transfer.order + 1,
+  });
+  assert.equal(recentAccountOperations(s, a)[0].id, 'later-same-day');
+});
+test('row menu keeps archive management and restricts financial actions and deletion appropriately', () => {
+  let s = create(empty(), { balance: '0' });
+  let a = s.accounts[0];
+  assert.ok(accountActions(s, a).some(([action]) => action === 'delete'));
+  assert.ok(accountActions(s, a).some(([action]) => action === 'expense'));
+  s = archiveAccount(s, a.id);
+  a = s.accounts[0];
+  assert.ok(!accountActions(s, a).some(([action]) => action === 'expense'));
+  assert.ok(accountActions(s, a).some(([, label]) => label === 'Восстановить'));
+  s = archiveAccount(s, a.id);
+  s = op(s, { type: 'income', account: a.id, amount: 10 });
+  assert.ok(
+    !accountActions(s, s.accounts[0]).some(([action]) => action === 'delete'),
+  );
 });

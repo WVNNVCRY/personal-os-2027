@@ -211,3 +211,58 @@ export function transferQuote(s, source, destination, amount) {
     throw Error('Сумма перевода вне допустимого диапазона');
   return received;
 }
+
+// Native-currency effect on one account, including the receiving transfer leg.
+export function accountMovement(operation, accountId) {
+  if (operation.type === 'transfer' && operation.to === accountId)
+    return operation.received;
+  if (operation.account !== accountId) return null;
+  switch (operation.type) {
+    case 'opening':
+      return operation.amount * (operation.direction ?? 1);
+    case 'income':
+    case 'refund':
+      return operation.amount;
+    case 'expense':
+    case 'transfer':
+      return -operation.amount;
+    case 'repayment':
+      return -operation.cash;
+    case 'adjustment':
+      return operation.amount * operation.direction;
+    default:
+      return null;
+  }
+}
+export function recentAccountOperations(state, accountId) {
+  return state.operations
+    .filter((operation) => accountMovement(operation, accountId) !== null)
+    .sort(
+      (a, b) => b.date.localeCompare(a.date) || (b.order || 0) - (a.order || 0),
+    )
+    .slice(0, 5);
+}
+export function accountActions(state, account) {
+  return [
+    ...(!account.archived
+      ? [
+          ['income', 'Пополнить'],
+          ['expense', 'Списать'],
+          ['transfer', 'Перевести'],
+          ['repayment', 'Погасить долг'],
+        ]
+      : []),
+    ['edit', 'Редактировать'],
+    ['history', 'Операции'],
+    ['check', 'Сверить остаток'],
+    ['opening', 'Исправить начальный остаток'],
+    ['archive', account.archived ? 'Восстановить' : 'В архив'],
+    ...(!state.operations.some(
+      (o) =>
+        (o.account === account.id || o.to === account.id) &&
+        (o.type !== 'opening' || o.amount !== 0),
+    )
+      ? [['delete', 'Удалить']]
+      : []),
+  ];
+}

@@ -1,16 +1,19 @@
 import React, { useEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { X } from 'lucide-react';
+import { X, ArrowLeft } from 'lucide-react';
 
 // A portal keeps custom select menus above the dialog, without clipping.
 export default function FinanceDialog({
   title,
   onClose,
+  onBack,
+  viewKey,
   busy = false,
   children,
 }) {
   const panel = useRef(null),
     close = useRef(null),
+    body = useRef(null),
     titleId = useId();
   useEffect(() => {
     const previous = document.activeElement,
@@ -30,9 +33,20 @@ export default function FinanceDialog({
       background.forEach((element, i) => {
         element.inert = inert[i];
       });
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
+      const target = previous?.isConnected
+        ? previous
+        : document.querySelector('.account-row-open') ||
+          document.querySelector('.accounts-toolbar input');
+      target?.focus({ preventScroll: true });
     };
   }, []);
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+    const firstField = body.current?.querySelector(
+      'input[name="amount"],input[name="name"],input[name="balance"],input[inputmode="decimal"]',
+    );
+    (firstField || close.current)?.focus({ preventScroll: true });
+  }, [viewKey]);
   const keydown = (e) => {
     if (e.defaultPrevented) return;
     if (e.key === 'Escape') {
@@ -65,7 +79,10 @@ export default function FinanceDialog({
     <div
       className="modal-backdrop finance-dialog-backdrop"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
+        if (e.target === e.currentTarget && !busy) {
+          e.preventDefault();
+          onClose();
+        }
       }}
     >
       <div
@@ -78,7 +95,20 @@ export default function FinanceDialog({
         onKeyDown={keydown}
       >
         <div className="modal-head">
-          <h2 id={titleId}>{title}</h2>
+          <div className="finance-dialog-title">
+            {onBack && (
+              <button
+                type="button"
+                className="text-btn account-back"
+                disabled={busy}
+                onClick={onBack}
+              >
+                <ArrowLeft size={16} />
+                Назад
+              </button>
+            )}
+            <h2 id={titleId}>{title}</h2>
+          </div>
           <button
             ref={close}
             type="button"
@@ -90,7 +120,9 @@ export default function FinanceDialog({
             <X size={20} />
           </button>
         </div>
-        <div className="finance-dialog-body">{children}</div>
+        <div ref={body} className="finance-dialog-body">
+          {children}
+        </div>
       </div>
     </div>,
     document.body,

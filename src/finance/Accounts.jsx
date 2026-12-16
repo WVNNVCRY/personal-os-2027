@@ -1,27 +1,29 @@
-import FinanceDialog from '../components/FinanceDialog';
-import { activeQuote, DAY } from './rates.js';
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useRef, useState, useId } from 'react';
+import { MoreHorizontal } from 'lucide-react';
 import Input from '../components/Input';
 import Select from '../components/Select';
 import { balances, minor, revise, usd } from './core';
+import { activeQuote, DAY, SOURCES } from './rates.js';
 import {
   accountTypes,
   colors,
   icons,
   today,
   saveAccount,
-  archiveAccount,
-  deleteAccount,
   reorderAccounts,
   balanceAt,
   reconcile,
   reconciliationStatus,
+  accountMovement,
+  recentAccountOperations,
+  accountActions,
 } from './accounts.js';
+import { operationLabels } from './operation-labels.js';
 const amount = (n, c) =>
   new Intl.NumberFormat('ru-RU', { style: 'currency', currency: c }).format(
     n / 100,
   );
-export function AccountForm({ account, apply, close, state }) {
+export function AccountForm({ account, apply, close, state, onSaved }) {
   const [busy, B] = useState(false),
     [error, E] = useState(''),
     [name, Name] = useState(account?.name || '');
@@ -56,7 +58,7 @@ export function AccountForm({ account, apply, close, state }) {
         if (await apply((s) => saveAccount(s, f, account?.id))) {
           form.reset();
           if (!account) Name('');
-          close?.();
+          (onSaved || close)?.();
         }
         B(false);
       }}
@@ -202,39 +204,33 @@ export function AccountForm({ account, apply, close, state }) {
     </form>
   );
 }
-export default function Accounts({
-  state: s,
-  apply,
-  hidden,
-  onQuick,
-  onHistory,
-  error,
-  busy,
-  onDialogChange,
-}) {
-  const [editing, Edit] = useState(null),
-    [checking, Check] = useState(null),
-    [opening, Opening] = useState(null),
-    [tab, Tab] = useState('active'),
+
+export default function Accounts({ state: s, apply, hidden, busy, onOpen }) {
+  const [tab, Tab] = useState('active'),
     [currency, C] = useState(''),
     [type, T] = useState(''),
     [sort, Sort] = useState('custom'),
     [query, Q] = useState(''),
     [drag, D] = useState(null),
-    [date, DateSet] = useState(today()),
-    [actual, A] = useState(''),
-    [openingPreview, OP] = useState(null);
+    [menu, Menu] = useState(null),
+    [menuAbove, MenuAbove] = useState(false);
+  const menuRef = useRef(null),
+    triggerRef = useRef(null),
+    menuId = useId();
   useEffect(() => {
-    onDialogChange(!!(editing || checking || opening));
-    return () => onDialogChange(false);
-  }, [editing, checking, opening, onDialogChange]);
-  const quote = activeQuote(s);
-  const stale =
-    quote &&
-    quote.source !== 'manual' &&
-    Date.now() >= (quote.nextUpdateAt || quote.fetchedAt + DAY);
-  const b = balances(s),
-    show = (n, c) => (hidden ? '••••••' : amount(n, c));
+    if (!menu) return;
+    menuRef.current?.querySelector('button')?.focus({ preventScroll: true });
+    const outside = (e) => {
+      if (
+        !menuRef.current?.contains(e.target) &&
+        !triggerRef.current?.contains(e.target)
+      )
+        Menu(null);
+    };
+    document.addEventListener('pointerdown', outside);
+    return () => document.removeEventListener('pointerdown', outside);
+  }, [menu]);
+  const b = balances(s);
   let accounts = s.accounts.filter(
     (a) =>
       !!a.archived === (tab === 'archive') &&
@@ -254,10 +250,15 @@ export default function Accounts({
         return 0;
       }
     });
-  const move = (account, delta) => {
-    const index = s.accounts.findIndex((a) => a.id === account.id),
-      target = s.accounts[index + delta];
-    if (target) apply((x) => reorderAccounts(x, account.id, target.id));
+  const move = (a, delta) => {
+    const index = accounts.findIndex((item) => item.id === a.id),
+      target = accounts[index + delta];
+    if (target) apply((x) => reorderAccounts(x, a.id, target.id));
+  };
+  const choose = (a, action) => {
+    triggerRef.current?.focus({ preventScroll: true });
+    Menu(null);
+    onOpen(a.id, action);
   };
   return (
     <section className="accounts-section" aria-label="Управление счетами">
@@ -273,7 +274,10 @@ export default function Accounts({
           <Select
             aria-label="Статус счетов"
             value={tab}
-            onChange={(e) => Tab(e.target.value)}
+            onChange={(e) => {
+              Tab(e.target.value);
+              Menu(null);
+            }}
           >
             <option value="active">Активные</option>
             <option value="archive">Архив</option>
@@ -330,398 +334,576 @@ export default function Accounts({
           )}
         </div>
       )}
-      <div className="accounts-grid">
-        {accounts.map((a) => {
-          let equivalent;
-          try {
-            equivalent = show(usd(b.accounts[a.id], a.currency, s), 'USD');
-          } catch {
-            equivalent = 'Нет курса';
-          }
-          const last = (s.reconciliations || [])
-            .filter((r) => r.account === a.id)
-            .at(-1);
-          return (
+      {!!accounts.length && (
+        <div className="accounts-list">
+          <div className="account-list-heading" aria-hidden="true">
+            <span>Счёт</span>
+            <span>Тип</span>
+            <span>Остаток</span>
+            <span />
+          </div>
+          {accounts.map((a) => (
             <article
-              className="account-card"
               key={a.id}
+              className={`account-row${drag === a.id ? ' is-dragging' : ''}`}
               aria-label={`Счёт ${a.name}`}
               style={{ '--account-color': a.color || colors[0] }}
               onDragOver={(e) => {
-                if (sort === 'custom') e.preventDefault();
+                if (sort === 'custom' && !busy) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                }
               }}
               onDrop={(e) => {
                 e.preventDefault();
                 const source = e.dataTransfer.getData('text/plain') || drag;
-                if (source && sort === 'custom')
+                if (source && sort === 'custom' && !busy)
                   apply((x) => reorderAccounts(x, source, a.id));
                 D(null);
               }}
             >
-              <div className="account-card-heading">
-                <span className="account-icon" aria-hidden="true">
-                  {a.icon || icons[0]}
+              <button
+                className="text-btn drag-handle"
+                type="button"
+                disabled={busy || sort !== 'custom'}
+                draggable={sort === 'custom' && !busy}
+                aria-label={`Переместить ${a.name}`}
+                title={
+                  sort === 'custom'
+                    ? 'Перетащите или используйте стрелки вверх/вниз'
+                    : 'Выберите «Мой порядок» для перемещения'
+                }
+                onDragStart={(e) => {
+                  Menu(null);
+                  D(a.id);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', a.id);
+                }}
+                onDragEnd={() => D(null)}
+                onKeyDown={(e) => {
+                  if (
+                    sort === 'custom' &&
+                    ['ArrowUp', 'ArrowDown'].includes(e.key)
+                  ) {
+                    e.preventDefault();
+                    move(a, e.key === 'ArrowUp' ? -1 : 1);
+                  }
+                }}
+              >
+                ⠿
+              </button>
+              <button
+                type="button"
+                className="account-row-open"
+                aria-label={`Открыть счёт ${a.name}`}
+                onClick={() => {
+                  Menu(null);
+                  onOpen(a.id, 'details');
+                }}
+              >
+                <span className="account-row-name">
+                  <span className="account-icon" aria-hidden="true">
+                    {a.icon || icons[0]}
+                  </span>
+                  <span>
+                    <strong>{a.name}</strong>
+                    <small className="account-mobile-type">
+                      {a.type}
+                      {a.archived ? ' · Архив' : ''}
+                    </small>
+                  </span>
                 </span>
-                <div>
-                  <h4>{a.name}</h4>
-                  <small>
-                    {a.type} · {a.currency}
-                    {a.archived ? ' · Архив' : ''}
-                  </small>
-                </div>
+                <span className="account-row-type">
+                  {a.type}
+                  {a.archived ? ' · Архив' : ''}
+                </span>
+                <strong className="account-balance">
+                  {hidden ? '••••••' : amount(b.accounts[a.id], a.currency)}
+                </strong>
+              </button>
+              <div className="account-menu-anchor">
                 <button
-                  className="text-btn drag-handle"
-                  draggable={sort === 'custom'}
-                  aria-label={`Переместить ${a.name}`}
-                  title="Перетащите или используйте стрелки вверх/вниз"
-                  onDragStart={(e) => {
-                    D(a.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', a.id);
-                  }}
-                  onDragEnd={() => D(null)}
-                  onKeyDown={(e) => {
-                    if (
-                      sort === 'custom' &&
-                      ['ArrowUp', 'ArrowDown'].includes(e.key)
-                    ) {
-                      e.preventDefault();
-                      move(a, e.key === 'ArrowUp' ? -1 : 1);
-                    }
+                  type="button"
+                  className="text-btn account-menu-trigger"
+                  aria-label={`Действия со счётом ${a.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={menu === a.id}
+                  aria-controls={menu === a.id ? menuId : undefined}
+                  onClick={(e) => {
+                    triggerRef.current = e.currentTarget;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    MenuAbove(
+                      window.innerHeight - rect.bottom < 440 &&
+                        rect.top > window.innerHeight - rect.bottom,
+                    );
+                    Menu(menu === a.id ? null : a.id);
                   }}
                 >
-                  ⠿
+                  <MoreHorizontal size={20} />
                 </button>
-              </div>
-              <strong className="account-balance">
-                {show(b.accounts[a.id], a.currency)}
-              </strong>
-              {a.currency !== 'USD' && (
-                <small>
-                  ≈ {equivalent} ·{' '}
-                  {stale
-                    ? 'курс устарел'
-                    : quote?.source === 'manual'
-                      ? 'ручной курс'
-                      : 'сохранённый курс'}
-                </small>
-              )}
-              {a.note && <p className="account-note">{a.note}</p>}
-              {last && (
-                <p className="muted">
-                  {reconciliationStatus(s, last)} · {last.date}
-                </p>
-              )}
-              {!a.archived && (
-                <div className="account-actions">
-                  {[
-                    ['income', 'Пополнить'],
-                    ['expense', 'Списать'],
-                    ['transfer', 'Перевести'],
-                    ['repayment', 'Погасить долг'],
-                  ].map(([t, label]) => (
-                    <button
-                      key={t}
-                      className="secondary-btn"
-                      onClick={() => onQuick(t, a.id)}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <div className="account-actions">
-                <button className="text-btn" onClick={() => Edit(a.id)}>
-                  Редактировать
-                </button>
-                <button className="text-btn" onClick={() => onHistory(a.id)}>
-                  Операции
-                </button>
-                <button
-                  className="text-btn"
-                  onClick={() => {
-                    Check(a.id);
-                    DateSet(today());
-                    A('');
-                  }}
-                >
-                  Сверить остаток
-                </button>
-                <button
-                  className="text-btn"
-                  onClick={() => {
-                    Opening(a.id);
-                    OP(null);
-                  }}
-                >
-                  Исправить начальный остаток
-                </button>
-                <button
-                  className="text-btn"
-                  onClick={() => apply((x) => archiveAccount(x, a.id))}
-                >
-                  {a.archived ? 'Восстановить' : 'В архив'}
-                </button>
-                {!s.operations.some(
-                  (o) =>
-                    (o.account === a.id || o.to === a.id) &&
-                    (o.type !== 'opening' || o.amount !== 0),
-                ) && (
-                  <button
-                    className="text-btn"
-                    onClick={() => {
-                      if (window.confirm('Удалить неиспользованный счёт?'))
-                        apply((x) => deleteAccount(x, a.id));
+                {menu === a.id && (
+                  <div
+                    ref={menuRef}
+                    id={menuId}
+                    className={`account-menu${menuAbove ? ' account-menu--above' : ''}`}
+                    role="menu"
+                    aria-label={`Действия: ${a.name}`}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Escape') {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        Menu(null);
+                        triggerRef.current?.focus();
+                      }
+                      if (
+                        ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)
+                      ) {
+                        e.preventDefault();
+                        const buttons = [
+                            ...menuRef.current.querySelectorAll('button'),
+                          ],
+                          index = buttons.indexOf(document.activeElement);
+                        buttons[
+                          e.key === 'Home'
+                            ? 0
+                            : e.key === 'End'
+                              ? buttons.length - 1
+                              : (index +
+                                  (e.key === 'ArrowDown' ? 1 : -1) +
+                                  buttons.length) %
+                                buttons.length
+                        ]?.focus();
+                      }
+                      if (e.key === 'Tab') {
+                        Menu(null);
+                        triggerRef.current?.focus({ preventScroll: true });
+                      }
                     }}
                   >
-                    Удалить
-                  </button>
+                    {accountActions(s, a).map(([action, label]) => (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        key={action}
+                        disabled={busy}
+                        onClick={() => choose(a, action)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
                 )}
               </div>
             </article>
-          );
-        })}
-      </div>
-      {editing && (
-        <FinanceDialog
-          title="Настройки счёта"
-          busy={busy}
-          onClose={() => Edit(null)}
-        >
-          {error && (
-            <p className="hint-box" role="alert">
-              {error}
-            </p>
-          )}
-          <AccountForm
-            key={editing}
-            state={s}
-            account={s.accounts.find((a) => a.id === editing)}
-            apply={apply}
-            close={() => {
-              if (!busy) Edit(null);
-            }}
-          />
-        </FinanceDialog>
-      )}
-      {opening && (
-        <FinanceDialog
-          title="Начальный остаток счёта"
-          busy={busy}
-          onClose={() => Opening(null)}
-        >
-          {error && (
-            <p className="hint-box" role="alert">
-              {error}
-            </p>
-          )}
-          <form
-            id="account-opening-form"
-            onChange={(e) => {
-              try {
-                const f = Object.fromEntries(new FormData(e.currentTarget)),
-                  old = s.operations.find(
-                    (o) => o.type === 'opening' && o.account === opening,
-                  );
-                OP(
-                  b.accounts[opening] -
-                    old.amount * (old.direction ?? 1) +
-                    minor(f.balance),
-                );
-              } catch {
-                OP(null);
-              }
-            }}
-            className="panel form-panel"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const f = Object.fromEntries(new FormData(e.currentTarget));
-              if (
-                await apply((x) => {
-                  const op = x.operations.find(
-                    (o) => o.type === 'opening' && o.account === opening,
-                  );
-                  if (!op) throw Error('Начальная операция не найдена');
-                  return revise(x, op.id, {
-                    amount: Math.abs(minor(f.balance)),
-                    direction: minor(f.balance) < 0 ? -1 : 1,
-                    date: f.date,
-                  });
-                })
-              )
-                Opening(null);
-            }}
-          >
-            <h3>Исправить начальный остаток</h3>
-            <p>
-              Это изменение истории, не новый доход. Последующие остатки будут
-              пересчитаны.
-            </p>
-            <div className="finance-fields">
-              <label className="field">
-                Новый начальный остаток
-                <Input
-                  name="balance"
-                  required
-                  defaultValue={
-                    ((s.operations.find(
-                      (o) => o.type === 'opening' && o.account === opening,
-                    )?.amount || 0) *
-                      (s.operations.find(
-                        (o) => o.type === 'opening' && o.account === opening,
-                      )?.direction ?? 1)) /
-                    100
-                  }
-                />
-              </label>
-              <label className="field">
-                Дата остатка
-                <Input
-                  name="date"
-                  type="date"
-                  required
-                  defaultValue={
-                    s.operations.find(
-                      (o) => o.type === 'opening' && o.account === opening,
-                    )?.date || today()
-                  }
-                />
-              </label>
-            </div>
-            <p>
-              Остаток после изменения:{' '}
-              {show(
-                openingPreview ?? b.accounts[opening],
-                s.accounts.find((a) => a.id === opening).currency,
-              )}
-            </p>
-            <div className="form-actions">
-              <button className="primary-btn" disabled={busy}>
-                Исправить остаток
-              </button>
-              <button
-                type="button"
-                className="secondary-btn"
-                disabled={busy}
-                onClick={() => Opening(null)}
-              >
-                Отмена
-              </button>
-            </div>
-          </form>
-        </FinanceDialog>
-      )}
-      {checking && (
-        <FinanceDialog
-          title="Сверка счёта"
-          busy={busy}
-          onClose={() => Check(null)}
-        >
-          {error && (
-            <p className="hint-box" role="alert">
-              {error}
-            </p>
-          )}
-          <form
-            id="account-reconcile-form"
-            className="panel form-panel"
-            onSubmit={async (e) => {
-              e.preventDefault();
-              const f = Object.fromEntries(new FormData(e.currentTarget)),
-                correct = e.nativeEvent.submitter?.value === 'correct';
-              if (
-                await apply((x) =>
-                  reconcile(x, checking, date, actual, f.reason, correct),
-                )
-              )
-                Check(null);
-            }}
-          >
-            <h3>
-              Сверить остаток: {s.accounts.find((a) => a.id === checking)?.name}
-            </h3>
-            <p>
-              Введите проведённый остаток без кредитного лимита. Незавершённые
-              списания могут давать временную разницу.
-            </p>
-            <div className="finance-fields">
-              <label className="field">
-                Дата сверки
-                <Input
-                  type="date"
-                  value={date}
-                  max={today()}
-                  required
-                  onChange={(e) => DateSet(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                Фактический остаток
-                <Input
-                  required
-                  value={actual}
-                  onChange={(e) => A(e.target.value)}
-                  inputMode="decimal"
-                />
-              </label>
-              <label className="field">
-                Причина корректировки
-                <Input name="reason" />
-              </label>
-            </div>
-            <p>
-              По журналу на конец дня:{' '}
-              {show(
-                balanceAt(s, checking, date),
-                s.accounts.find((a) => a.id === checking).currency,
-              )}
-            </p>
-            <p>
-              Расхождение:{' '}
-              {(() => {
-                try {
-                  return show(
-                    minor(actual) - balanceAt(s, checking, date),
-                    s.accounts.find((a) => a.id === checking).currency,
-                  );
-                } catch {
-                  return 'Введите сумму';
-                }
-              })()}
-            </p>
-            <div className="form-actions">
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => {
-                  Check(null);
-                  onHistory(checking, date);
-                }}
-              >
-                Найти причину
-              </button>
-              <button className="primary-btn" disabled={busy} value="confirm">
-                Подтвердить совпадение
-              </button>
-              <button className="secondary-btn" disabled={busy} value="correct">
-                Внести корректировку
-              </button>
-              <button
-                type="button"
-                className="text-btn"
-                disabled={busy}
-                onClick={() => Check(null)}
-              >
-                Отмена
-              </button>
-            </div>
-            <p>
-              Корректировка отражается отдельно от доходов, расходов и денежного
-              потока.
-            </p>
-          </form>
-        </FinanceDialog>
+          ))}
+        </div>
       )}
     </section>
+  );
+}
+
+export function AccountDetails({
+  state: s,
+  accountId,
+  hidden,
+  busy,
+  onAction,
+  notice,
+}) {
+  const a = s.accounts.find((item) => item.id === accountId),
+    b = balances(s),
+    show = (n, c) => (hidden ? '••••••' : amount(n, c)),
+    quote = activeQuote(s);
+  const stale =
+    quote &&
+    quote.source !== 'manual' &&
+    Date.now() >= (quote.nextUpdateAt || quote.fetchedAt + DAY);
+  let equivalent;
+  try {
+    equivalent = show(usd(b.accounts[a.id], a.currency, s), 'USD');
+  } catch {
+    equivalent = 'Нет курса';
+  }
+  const last = (s.reconciliations || [])
+    .filter((r) => r.account === a.id)
+    .at(-1);
+  const recent = recentAccountOperations(s, a.id);
+  const source =
+    SOURCES.find((item) => item.id === quote?.source)?.name ||
+    (quote?.source === 'manual' ? 'Ручной курс' : 'Сохранённый курс');
+  return (
+    <div className="account-details">
+      {notice && (
+        <p className="hint-box" role="status">
+          {notice}
+        </p>
+      )}
+      <div
+        className="account-details-identity"
+        style={{ '--account-color': a.color || colors[0] }}
+      >
+        <span className="account-icon" aria-hidden="true">
+          {a.icon || icons[0]}
+        </span>
+        <div>
+          <h3>{a.name}</h3>
+          <p>
+            {a.type} · {a.currency}
+            {a.archived ? ' · Архив' : ''}
+          </p>
+        </div>
+      </div>
+      <div className="account-details-balance">
+        <small>Текущий остаток</small>
+        <strong>{show(b.accounts[a.id], a.currency)}</strong>
+        {a.currency !== 'USD' && (
+          <>
+            <span>≈ {equivalent}</span>
+            <small>
+              {source}
+              {quote?.asOf || quote?.fetchedAt
+                ? ` · ${new Date(quote.asOf || quote.fetchedAt).toLocaleString('ru-RU')}`
+                : ''}
+              {stale ? ' · Курс устарел' : ''}
+            </small>
+          </>
+        )}
+      </div>
+      {!a.archived && (
+        <div className="account-detail-actions">
+          {accountActions(s, a)
+            .filter(([action]) =>
+              ['income', 'expense', 'transfer', 'repayment'].includes(action),
+            )
+            .map(([action, label]) => (
+              <button
+                key={action}
+                type="button"
+                className="secondary-btn"
+                disabled={busy}
+                onClick={() => onAction(action)}
+              >
+                {label}
+              </button>
+            ))}
+        </div>
+      )}
+      <section aria-label="Последние операции">
+        <div className="account-section-heading">
+          <h3>Последние операции</h3>
+          <button className="text-btn" onClick={() => onAction('history')}>
+            Вся история
+          </button>
+        </div>
+        {!recent.length && <p className="muted">Операций пока нет</p>}
+        <ul className="account-recent-list">
+          {recent.map((o) => {
+            const delta = accountMovement(o, a.id);
+            return (
+              <li key={o.id}>
+                <div>
+                  <strong>{o.title || operationLabels[o.type]}</strong>
+                  <small>
+                    {o.date} · {operationLabels[o.type]}
+                  </small>
+                </div>
+                <strong
+                  className={
+                    hidden
+                      ? ''
+                      : delta < 0
+                        ? 'amount-negative'
+                        : delta > 0
+                          ? 'amount-positive'
+                          : ''
+                  }
+                >
+                  {hidden
+                    ? '••••••'
+                    : `${delta < 0 ? '−' : delta > 0 ? '+' : ''}${amount(Math.abs(delta), a.currency)}`}
+                </strong>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <dl className="account-detail-facts">
+        <div>
+          <dt>Примечание</dt>
+          <dd>{a.note || 'Не указано'}</dd>
+        </div>
+        <div>
+          <dt>Отрицательный баланс</dt>
+          <dd>{a.allowNegative === false ? 'Запрещён' : 'Разрешён'}</dd>
+        </div>
+        <div>
+          <dt>Последняя сверка</dt>
+          <dd>
+            {last ? (
+              <>
+                {reconciliationStatus(s, last)} · {last.date}
+                <br />
+                Подтверждённый остаток: {show(last.actual, a.currency)}
+              </>
+            ) : (
+              'Счёт ещё не сверялся'
+            )}
+          </dd>
+        </div>
+      </dl>
+      <div className="account-management">
+        {accountActions(s, a)
+          .filter(
+            ([action]) =>
+              ![
+                'income',
+                'expense',
+                'transfer',
+                'repayment',
+                'history',
+              ].includes(action),
+          )
+          .map(([action, label]) => (
+            <button
+              key={action}
+              type="button"
+              className={
+                action === 'delete' ? 'text-btn danger-btn' : 'text-btn'
+              }
+              disabled={busy}
+              onClick={() => onAction(action)}
+            >
+              {label}
+            </button>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+export function AccountMaintenance({
+  screen,
+  accountId,
+  state: s,
+  apply,
+  hidden,
+  busy,
+  onBack,
+  onSaved,
+  onAction,
+}) {
+  const [date, DateSet] = useState(today()),
+    [actual, A] = useState(''),
+    [openingPreview, OP] = useState(null);
+  const opening = accountId,
+    checking = accountId,
+    b = balances(s),
+    show = (n, c) => (hidden ? '••••••' : amount(n, c));
+  if (screen === 'edit')
+    return (
+      <AccountForm
+        key={accountId}
+        state={s}
+        account={s.accounts.find((a) => a.id === accountId)}
+        apply={apply}
+        close={onBack}
+        onSaved={() => onSaved('Данные счёта сохранены')}
+      />
+    );
+  if (screen === 'opening')
+    return (
+      <form
+        id="account-opening-form"
+        onChange={(e) => {
+          try {
+            const f = Object.fromEntries(new FormData(e.currentTarget)),
+              old = s.operations.find(
+                (o) => o.type === 'opening' && o.account === opening,
+              );
+            OP(
+              b.accounts[opening] -
+                old.amount * (old.direction ?? 1) +
+                minor(f.balance),
+            );
+          } catch {
+            OP(null);
+          }
+        }}
+        className="panel form-panel"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const f = Object.fromEntries(new FormData(e.currentTarget));
+          if (
+            await apply((x) => {
+              const op = x.operations.find(
+                (o) => o.type === 'opening' && o.account === opening,
+              );
+              if (!op) throw Error('Начальная операция не найдена');
+              return revise(x, op.id, {
+                amount: Math.abs(minor(f.balance)),
+                direction: minor(f.balance) < 0 ? -1 : 1,
+                date: f.date,
+              });
+            })
+          )
+            onSaved('Начальный остаток исправлен');
+        }}
+      >
+        <h3>Исправить начальный остаток</h3>
+        <p>
+          Это изменение истории, не новый доход. Последующие остатки будут
+          пересчитаны.
+        </p>
+        <div className="finance-fields">
+          <label className="field">
+            Новый начальный остаток
+            <Input
+              name="balance"
+              required
+              defaultValue={
+                ((s.operations.find(
+                  (o) => o.type === 'opening' && o.account === opening,
+                )?.amount || 0) *
+                  (s.operations.find(
+                    (o) => o.type === 'opening' && o.account === opening,
+                  )?.direction ?? 1)) /
+                100
+              }
+            />
+          </label>
+          <label className="field">
+            Дата остатка
+            <Input
+              name="date"
+              type="date"
+              required
+              defaultValue={
+                s.operations.find(
+                  (o) => o.type === 'opening' && o.account === opening,
+                )?.date || today()
+              }
+            />
+          </label>
+        </div>
+        <p>
+          Остаток после изменения:{' '}
+          {show(
+            openingPreview ?? b.accounts[opening],
+            s.accounts.find((a) => a.id === opening).currency,
+          )}
+        </p>
+        <div className="form-actions">
+          <button className="primary-btn" disabled={busy}>
+            Исправить остаток
+          </button>
+          <button
+            type="button"
+            className="secondary-btn"
+            disabled={busy}
+            onClick={onBack}
+          >
+            Отмена
+          </button>
+        </div>
+      </form>
+    );
+  return (
+    <form
+      id="account-reconcile-form"
+      className="panel form-panel"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const f = Object.fromEntries(new FormData(e.currentTarget)),
+          correct = e.nativeEvent.submitter?.value === 'correct';
+        if (
+          await apply((x) =>
+            reconcile(x, checking, date, actual, f.reason, correct),
+          )
+        )
+          onSaved('Остаток сверен');
+      }}
+    >
+      <h3>
+        Сверить остаток: {s.accounts.find((a) => a.id === checking)?.name}
+      </h3>
+      <p>
+        Введите проведённый остаток без кредитного лимита. Незавершённые
+        списания могут давать временную разницу.
+      </p>
+      <div className="finance-fields">
+        <label className="field">
+          Дата сверки
+          <Input
+            type="date"
+            value={date}
+            max={today()}
+            required
+            onChange={(e) => DateSet(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          Фактический остаток
+          <Input
+            required
+            value={actual}
+            onChange={(e) => A(e.target.value)}
+            inputMode="decimal"
+          />
+        </label>
+        <label className="field">
+          Причина корректировки
+          <Input name="reason" />
+        </label>
+      </div>
+      <p>
+        По журналу на конец дня:{' '}
+        {show(
+          balanceAt(s, checking, date),
+          s.accounts.find((a) => a.id === checking).currency,
+        )}
+      </p>
+      <p>
+        Расхождение:{' '}
+        {(() => {
+          try {
+            return show(
+              minor(actual) - balanceAt(s, checking, date),
+              s.accounts.find((a) => a.id === checking).currency,
+            );
+          } catch {
+            return 'Введите сумму';
+          }
+        })()}
+      </p>
+      <div className="form-actions">
+        <button
+          type="button"
+          className="secondary-btn"
+          onClick={() => {
+            onAction('history', { date });
+          }}
+        >
+          Найти причину
+        </button>
+        <button className="primary-btn" disabled={busy} value="confirm">
+          Подтвердить совпадение
+        </button>
+        <button className="secondary-btn" disabled={busy} value="correct">
+          Внести корректировку
+        </button>
+        <button
+          type="button"
+          className="text-btn"
+          disabled={busy}
+          onClick={onBack}
+        >
+          Отмена
+        </button>
+      </div>
+      <p>
+        Корректировка отражается отдельно от доходов, расходов и денежного
+        потока.
+      </p>
+    </form>
   );
 }
