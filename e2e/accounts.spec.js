@@ -291,3 +291,159 @@ test('opening correction preview, empty-account currency, deletion and offline p
     card(page, 'Проверка').locator('.account-balance'),
   ).toContainText('120,00');
 });
+
+test('card actions stay in dialogs; Escape, backdrop and focus preserve page and data', async ({
+  page,
+}) => {
+  await open(page);
+  await account(page, 'Модальная карта');
+  const actions = [
+    ['Пополнить', 'Доход'],
+    ['Списать', 'Расход'],
+    ['Перевести', 'Перевод'],
+    ['Погасить долг', 'Погашение'],
+  ];
+  for (const [label, type] of actions) {
+    const trigger = card(page, 'Модальная карта').getByRole('button', {
+      name: label,
+      exact: true,
+    });
+    await trigger.scrollIntoViewIfNeeded();
+    const y = await page.evaluate(() => window.scrollY);
+    await trigger.click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+    await expect(
+      dialog.getByRole('combobox', { name: 'Тип', exact: true }),
+    ).toHaveText(type);
+    await expect(
+      dialog.getByRole('combobox', { name: 'Счёт', exact: true }),
+    ).toHaveText('Модальная карта · USD');
+    expect(
+      Math.abs((await page.evaluate(() => window.scrollY)) - y),
+    ).toBeLessThanOrEqual(1);
+    await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
+    await dialog.getByLabel('Сумма', { exact: true }).fill('12.34');
+    const combo = dialog.getByRole('combobox', { name: 'Тип', exact: true });
+    await combo.click();
+    await combo.press('Escape');
+    await expect(page.getByRole('listbox')).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    await expect(trigger).toBeFocused();
+    expect(
+      Math.abs((await page.evaluate(() => window.scrollY)) - y),
+    ).toBeLessThanOrEqual(1);
+  }
+  await expect(summary(page, 'Активы')).toHaveText('$100.00');
+  await card(page, 'Модальная карта')
+    .getByRole('button', { name: 'Редактировать', exact: true })
+    .click();
+  let dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Название', { exact: true }).fill('Не сохранять');
+  const close = dialog.getByRole('button', { name: 'Закрыть окно' });
+  await close.focus();
+  await close.press('Shift+Tab');
+  await expect(
+    dialog.getByRole('button', { name: 'Отмена', exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page
+    .locator('.finance-dialog-backdrop')
+    .click({ position: { x: 4, y: 4 } });
+  await expect(dialog).toHaveCount(0);
+  await expect(card(page, 'Модальная карта')).toBeVisible();
+  await card(page, 'Модальная карта')
+    .getByRole('button', { name: 'Операции', exact: true })
+    .click();
+  dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('Начальный остаток');
+  await dialog.getByRole('button', { name: 'Закрыть окно' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+for (const theme of ['dark', 'light'])
+  test(`${theme}: account dialog fits screen and keeps validation inside`, async ({
+    page,
+  }) => {
+    await open(page);
+    await account(page, 'Окно');
+    if (theme === 'light')
+      await page.getByRole('button', { name: 'Переключить тему' }).click();
+    await card(page, 'Окно')
+      .getByRole('button', { name: 'Списать', exact: true })
+      .click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('Сумма', { exact: true }).fill('200');
+    await dialog.getByRole('button', { name: 'Сохранить операцию' }).click();
+    await expect(dialog.getByRole('alert')).toContainText(
+      'Недостаточно средств',
+    );
+    await expect(dialog.getByLabel('Сумма', { exact: true })).toHaveValue(
+      '200',
+    );
+    for (const width of [1440, 1024, 760]) {
+      await page.setViewportSize({ width, height: 900 });
+      const box = await dialog.boundingBox();
+      expect(box.x).toBeGreaterThanOrEqual(10);
+      expect(box.x + box.width).toBeLessThanOrEqual(width - 10);
+      expect(box.y).toBeGreaterThanOrEqual(10);
+      expect(box.y + box.height).toBeLessThanOrEqual(890);
+      expect(
+        await dialog.evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    mkdirSync('.artifacts', { recursive: true });
+    await page.screenshot({ path: `.artifacts/account-dialog-${theme}.png` });
+    await dialog.getByLabel('Сумма', { exact: true }).fill('10');
+    await dialog.getByRole('button', { name: 'Сохранить операцию' }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(summary(page, 'Активы')).toHaveText('$90.00');
+    await page.reload();
+    await expect(summary(page, 'Активы')).toHaveText('$90.00');
+  });
+
+test('failed database write keeps the dialog and entered values; retry saves exactly once', async ({
+  page,
+}) => {
+  await open(page);
+  await account(page, 'Проверка записи');
+  await card(page, 'Проверка записи')
+    .getByRole('button', { name: 'Списать', exact: true })
+    .click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Описание').fill('Надёжная запись');
+  await dialog.getByLabel('Сумма', { exact: true }).fill('10');
+  await page.evaluate(() => {
+    window.originalFinancialPut = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function () {
+      throw new Error('Тест: запись временно недоступна');
+    };
+  });
+  await dialog.getByRole('button', { name: 'Сохранить операцию' }).click();
+  await expect(dialog.getByRole('alert')).toContainText(
+    'запись временно недоступна',
+  );
+  await expect(dialog.getByLabel('Описание')).toHaveValue('Надёжная запись');
+  await expect(summary(page, 'Активы')).toHaveText('$100.00');
+  await page.evaluate(() => {
+    IDBObjectStore.prototype.put = window.originalFinancialPut;
+    delete window.originalFinancialPut;
+  });
+  await dialog
+    .getByRole('button', { name: 'Сохранить операцию' })
+    .evaluate((el) => {
+      el.click();
+      el.click();
+    });
+  await expect(dialog).toHaveCount(0);
+  await expect(summary(page, 'Активы')).toHaveText('$90.00');
+  await expect(
+    page.getByRole('row').filter({
+      has: page.getByRole('cell', { name: 'Надёжная запись', exact: true }),
+    }),
+  ).toHaveCount(1);
+});

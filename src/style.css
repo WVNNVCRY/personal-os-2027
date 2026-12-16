@@ -1566,3 +1566,54 @@ footer span {
     grid-template-columns: 1fr;
   }
 }
+
+.modal.finance-dialog {
+  width: min(820px, 100%);
+  max-height: calc(100dvh - 40px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.finance-dialog > .modal-head {
+  flex-shrink: 0;
+}
+.finance-dialog .modal-head h2 {
+  margin: 0;
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.finance-dialog-body {
+  padding: 24px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
+}
+.finance-dialog-body > .panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.finance-dialog-body > .hint-box {
+  margin-top: 0;
+}
+.finance-dialog .finance-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.finance-dialog .table-panel {
+  overflow: auto;
+}
+.finance-dialog .form-actions {
+  margin-top: 20px;
+}
+@media (max-width: 760px) {
+  .finance-dialog-backdrop {
+    padding: 12px;
+  }
+  .modal.finance-dialog {
+    max-height: calc(100dvh - 24px);
+  }
+  .finance-dialog-body {
+    padding: 20px;
+  }
+}

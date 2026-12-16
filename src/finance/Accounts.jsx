@@ -1,3 +1,4 @@
+import FinanceDialog from '../components/FinanceDialog';
 import { activeQuote, DAY } from './rates.js';
 import React, { useState, useEffect } from 'react';
 import Input from '../components/Input';
@@ -207,6 +208,9 @@ export default function Accounts({
   hidden,
   onQuick,
   onHistory,
+  error,
+  busy,
+  onDialogChange,
 }) {
   const [editing, Edit] = useState(null),
     [checking, Check] = useState(null),
@@ -221,18 +225,9 @@ export default function Accounts({
     [actual, A] = useState(''),
     [openingPreview, OP] = useState(null);
   useEffect(() => {
-    const target = editing
-      ? 'account-edit-form'
-      : checking
-        ? 'account-reconcile-form'
-        : opening
-          ? 'account-opening-form'
-          : null;
-    if (target)
-      document
-        .getElementById(target)
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [editing, checking, opening]);
+    onDialogChange(!!(editing || checking || opening));
+    return () => onDialogChange(false);
+  }, [editing, checking, opening, onDialogChange]);
   const quote = activeQuote(s);
   const stale =
     quote &&
@@ -488,202 +483,244 @@ export default function Accounts({
         })}
       </div>
       {editing && (
-        <AccountForm
-          key={editing}
-          state={s}
-          account={s.accounts.find((a) => a.id === editing)}
-          apply={apply}
-          close={() => Edit(null)}
-        />
+        <FinanceDialog
+          title="Настройки счёта"
+          busy={busy}
+          onClose={() => Edit(null)}
+        >
+          {error && (
+            <p className="hint-box" role="alert">
+              {error}
+            </p>
+          )}
+          <AccountForm
+            key={editing}
+            state={s}
+            account={s.accounts.find((a) => a.id === editing)}
+            apply={apply}
+            close={() => {
+              if (!busy) Edit(null);
+            }}
+          />
+        </FinanceDialog>
       )}
       {opening && (
-        <form
-          id="account-opening-form"
-          onChange={(e) => {
-            try {
-              const f = Object.fromEntries(new FormData(e.currentTarget)),
-                old = s.operations.find(
-                  (o) => o.type === 'opening' && o.account === opening,
-                );
-              OP(
-                b.accounts[opening] -
-                  old.amount * (old.direction ?? 1) +
-                  minor(f.balance),
-              );
-            } catch {
-              OP(null);
-            }
-          }}
-          className="panel form-panel"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const f = Object.fromEntries(new FormData(e.currentTarget));
-            if (
-              await apply((x) => {
-                const op = x.operations.find(
-                  (o) => o.type === 'opening' && o.account === opening,
-                );
-                if (!op) throw Error('Начальная операция не найдена');
-                return revise(x, op.id, {
-                  amount: Math.abs(minor(f.balance)),
-                  direction: minor(f.balance) < 0 ? -1 : 1,
-                  date: f.date,
-                });
-              })
-            )
-              Opening(null);
-          }}
+        <FinanceDialog
+          title="Начальный остаток счёта"
+          busy={busy}
+          onClose={() => Opening(null)}
         >
-          <h3>Исправить начальный остаток</h3>
-          <p>
-            Это изменение истории, не новый доход. Последующие остатки будут
-            пересчитаны.
-          </p>
-          <div className="finance-fields">
-            <label className="field">
-              Новый начальный остаток
-              <Input
-                name="balance"
-                required
-                defaultValue={
-                  ((s.operations.find(
-                    (o) => o.type === 'opening' && o.account === opening,
-                  )?.amount || 0) *
-                    (s.operations.find(
-                      (o) => o.type === 'opening' && o.account === opening,
-                    )?.direction ?? 1)) /
-                  100
-                }
-              />
-            </label>
-            <label className="field">
-              Дата остатка
-              <Input
-                name="date"
-                type="date"
-                required
-                defaultValue={
-                  s.operations.find(
-                    (o) => o.type === 'opening' && o.account === opening,
-                  )?.date || today()
-                }
-              />
-            </label>
-          </div>
-          <p>
-            Остаток после изменения:{' '}
-            {show(
-              openingPreview ?? b.accounts[opening],
-              s.accounts.find((a) => a.id === opening).currency,
-            )}
-          </p>
-          <div className="form-actions">
-            <button className="primary-btn">Исправить остаток</button>
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={() => Opening(null)}
-            >
-              Отмена
-            </button>
-          </div>
-        </form>
-      )}
-      {checking && (
-        <form
-          id="account-reconcile-form"
-          className="panel form-panel"
-          onSubmit={async (e) => {
-            e.preventDefault();
-            const f = Object.fromEntries(new FormData(e.currentTarget)),
-              correct = e.nativeEvent.submitter?.value === 'correct';
-            if (
-              await apply((x) =>
-                reconcile(x, checking, date, actual, f.reason, correct),
-              )
-            )
-              Check(null);
-          }}
-        >
-          <h3>
-            Сверить остаток: {s.accounts.find((a) => a.id === checking)?.name}
-          </h3>
-          <p>
-            Введите проведённый остаток без кредитного лимита. Незавершённые
-            списания могут давать временную разницу.
-          </p>
-          <div className="finance-fields">
-            <label className="field">
-              Дата сверки
-              <Input
-                type="date"
-                value={date}
-                max={today()}
-                required
-                onChange={(e) => DateSet(e.target.value)}
-              />
-            </label>
-            <label className="field">
-              Фактический остаток
-              <Input
-                required
-                value={actual}
-                onChange={(e) => A(e.target.value)}
-                inputMode="decimal"
-              />
-            </label>
-            <label className="field">
-              Причина корректировки
-              <Input name="reason" />
-            </label>
-          </div>
-          <p>
-            По журналу на конец дня:{' '}
-            {show(
-              balanceAt(s, checking, date),
-              s.accounts.find((a) => a.id === checking).currency,
-            )}
-          </p>
-          <p>
-            Расхождение:{' '}
-            {(() => {
+          {error && (
+            <p className="hint-box" role="alert">
+              {error}
+            </p>
+          )}
+          <form
+            id="account-opening-form"
+            onChange={(e) => {
               try {
-                return show(
-                  minor(actual) - balanceAt(s, checking, date),
-                  s.accounts.find((a) => a.id === checking).currency,
+                const f = Object.fromEntries(new FormData(e.currentTarget)),
+                  old = s.operations.find(
+                    (o) => o.type === 'opening' && o.account === opening,
+                  );
+                OP(
+                  b.accounts[opening] -
+                    old.amount * (old.direction ?? 1) +
+                    minor(f.balance),
                 );
               } catch {
-                return 'Введите сумму';
+                OP(null);
               }
-            })()}
-          </p>
-          <div className="form-actions">
-            <button
-              type="button"
-              className="secondary-btn"
-              onClick={() => onHistory(checking, date)}
-            >
-              Найти причину
-            </button>
-            <button className="primary-btn" value="confirm">
-              Подтвердить совпадение
-            </button>
-            <button className="secondary-btn" value="correct">
-              Внести корректировку
-            </button>
-            <button
-              type="button"
-              className="text-btn"
-              onClick={() => Check(null)}
-            >
-              Отмена
-            </button>
-          </div>
-          <p>
-            Корректировка отражается отдельно от доходов, расходов и денежного
-            потока.
-          </p>
-        </form>
+            }}
+            className="panel form-panel"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = Object.fromEntries(new FormData(e.currentTarget));
+              if (
+                await apply((x) => {
+                  const op = x.operations.find(
+                    (o) => o.type === 'opening' && o.account === opening,
+                  );
+                  if (!op) throw Error('Начальная операция не найдена');
+                  return revise(x, op.id, {
+                    amount: Math.abs(minor(f.balance)),
+                    direction: minor(f.balance) < 0 ? -1 : 1,
+                    date: f.date,
+                  });
+                })
+              )
+                Opening(null);
+            }}
+          >
+            <h3>Исправить начальный остаток</h3>
+            <p>
+              Это изменение истории, не новый доход. Последующие остатки будут
+              пересчитаны.
+            </p>
+            <div className="finance-fields">
+              <label className="field">
+                Новый начальный остаток
+                <Input
+                  name="balance"
+                  required
+                  defaultValue={
+                    ((s.operations.find(
+                      (o) => o.type === 'opening' && o.account === opening,
+                    )?.amount || 0) *
+                      (s.operations.find(
+                        (o) => o.type === 'opening' && o.account === opening,
+                      )?.direction ?? 1)) /
+                    100
+                  }
+                />
+              </label>
+              <label className="field">
+                Дата остатка
+                <Input
+                  name="date"
+                  type="date"
+                  required
+                  defaultValue={
+                    s.operations.find(
+                      (o) => o.type === 'opening' && o.account === opening,
+                    )?.date || today()
+                  }
+                />
+              </label>
+            </div>
+            <p>
+              Остаток после изменения:{' '}
+              {show(
+                openingPreview ?? b.accounts[opening],
+                s.accounts.find((a) => a.id === opening).currency,
+              )}
+            </p>
+            <div className="form-actions">
+              <button className="primary-btn" disabled={busy}>
+                Исправить остаток
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                disabled={busy}
+                onClick={() => Opening(null)}
+              >
+                Отмена
+              </button>
+            </div>
+          </form>
+        </FinanceDialog>
+      )}
+      {checking && (
+        <FinanceDialog
+          title="Сверка счёта"
+          busy={busy}
+          onClose={() => Check(null)}
+        >
+          {error && (
+            <p className="hint-box" role="alert">
+              {error}
+            </p>
+          )}
+          <form
+            id="account-reconcile-form"
+            className="panel form-panel"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const f = Object.fromEntries(new FormData(e.currentTarget)),
+                correct = e.nativeEvent.submitter?.value === 'correct';
+              if (
+                await apply((x) =>
+                  reconcile(x, checking, date, actual, f.reason, correct),
+                )
+              )
+                Check(null);
+            }}
+          >
+            <h3>
+              Сверить остаток: {s.accounts.find((a) => a.id === checking)?.name}
+            </h3>
+            <p>
+              Введите проведённый остаток без кредитного лимита. Незавершённые
+              списания могут давать временную разницу.
+            </p>
+            <div className="finance-fields">
+              <label className="field">
+                Дата сверки
+                <Input
+                  type="date"
+                  value={date}
+                  max={today()}
+                  required
+                  onChange={(e) => DateSet(e.target.value)}
+                />
+              </label>
+              <label className="field">
+                Фактический остаток
+                <Input
+                  required
+                  value={actual}
+                  onChange={(e) => A(e.target.value)}
+                  inputMode="decimal"
+                />
+              </label>
+              <label className="field">
+                Причина корректировки
+                <Input name="reason" />
+              </label>
+            </div>
+            <p>
+              По журналу на конец дня:{' '}
+              {show(
+                balanceAt(s, checking, date),
+                s.accounts.find((a) => a.id === checking).currency,
+              )}
+            </p>
+            <p>
+              Расхождение:{' '}
+              {(() => {
+                try {
+                  return show(
+                    minor(actual) - balanceAt(s, checking, date),
+                    s.accounts.find((a) => a.id === checking).currency,
+                  );
+                } catch {
+                  return 'Введите сумму';
+                }
+              })()}
+            </p>
+            <div className="form-actions">
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => {
+                  Check(null);
+                  onHistory(checking, date);
+                }}
+              >
+                Найти причину
+              </button>
+              <button className="primary-btn" disabled={busy} value="confirm">
+                Подтвердить совпадение
+              </button>
+              <button className="secondary-btn" disabled={busy} value="correct">
+                Внести корректировку
+              </button>
+              <button
+                type="button"
+                className="text-btn"
+                disabled={busy}
+                onClick={() => Check(null)}
+              >
+                Отмена
+              </button>
+            </div>
+            <p>
+              Корректировка отражается отдельно от доходов, расходов и денежного
+              потока.
+            </p>
+          </form>
+        </FinanceDialog>
       )}
     </section>
   );
