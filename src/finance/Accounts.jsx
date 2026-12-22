@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState, useId } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import Input from '../components/Input';
 import Select from '../components/Select';
-import { balances, minor, revise, usd } from './core';
+import { balances, minor, revise, rub } from './core';
 import { activeQuote, DAY, SOURCES } from './rates.js';
 import {
   accountTypes,
@@ -173,7 +173,7 @@ export function AccountForm({ account, apply, close, state, onSaved }) {
       </div>
       {!account && (
         <p className="muted">
-          Начальный остаток не является доходом. Для RUB и EUR сначала сохраните
+          Начальный остаток не является доходом. Для USD и EUR сначала сохраните
           курсы валют.
         </p>
       )}
@@ -243,8 +243,8 @@ export default function Accounts({ state: s, apply, hidden, busy, onOpen }) {
     accounts.sort((a, c) => {
       try {
         return (
-          usd(b.accounts[c.id], c.currency, s) -
-          usd(b.accounts[a.id], a.currency, s)
+          rub(b.accounts[c.id], c.currency, s) -
+          rub(b.accounts[a.id], a.currency, s)
         );
       } catch {
         return 0;
@@ -309,7 +309,7 @@ export default function Accounts({ state: s, apply, hidden, busy, onOpen }) {
           >
             <option value="custom">Мой порядок</option>
             <option value="name">По названию</option>
-            <option value="balance">По остатку в USD</option>
+            <option value="balance">По остатку в RUB</option>
           </Select>
         </div>
       </div>
@@ -520,7 +520,7 @@ export function AccountDetails({
     Date.now() >= (quote.nextUpdateAt || quote.fetchedAt + DAY);
   let equivalent;
   try {
-    equivalent = show(usd(b.accounts[a.id], a.currency, s), 'USD');
+    equivalent = show(rub(b.accounts[a.id], a.currency, s), 'RUB');
   } catch {
     equivalent = 'Нет курса';
   }
@@ -558,7 +558,7 @@ export function AccountDetails({
           <div className="account-details-balance">
             <small>Текущий остаток</small>
             <strong>{show(b.accounts[a.id], a.currency)}</strong>
-            {a.currency !== 'USD' && (
+            {a.currency !== 'RUB' && (
               <>
                 <span>≈ {equivalent}</span>
                 <small>

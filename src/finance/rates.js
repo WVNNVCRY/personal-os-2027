@@ -1,4 +1,4 @@
-// Quote currency is RUB; ledger conversion remains USD per unit.
+// RUB per native currency unit; RUB is the analytics base.
 export const DAY = 86_400_000;
 export const MIN_INTERVAL = 60_000;
 export const RETRY_INTERVAL = 15 * MIN_INTERVAL;
@@ -50,9 +50,9 @@ export function normalizeQuotes(quotes) {
 export function internalRates(quotes, otherRub = {}) {
   const normalized = normalizeQuotes(quotes);
   const result = {
-    USD: '1',
-    EUR: divideDecimal(normalized.EUR, normalized.USD),
-    RUB: divideDecimal('1', normalized.USD),
+    USD: normalized.USD,
+    EUR: normalized.EUR,
+    RUB: '1',
   };
   for (const [currency, value] of Object.entries(otherRub)) {
     if (
@@ -60,7 +60,7 @@ export function internalRates(quotes, otherRub = {}) {
       ['USD', 'EUR', 'RUB'].includes(currency)
     )
       throw Error('Неверный код дополнительной валюты');
-    result[currency] = divideDecimal(value, normalized.USD);
+    result[currency] = divideDecimal(value);
   }
   return result;
 }
@@ -82,6 +82,13 @@ export function activeQuote(state) {
   if (validSnapshot(selected)) return selected;
   try {
     const rub = state.rates.RUB;
+    if (state.baseCurrency === 'RUB')
+      return {
+        quotesRub: normalizeQuotes(state.rates),
+        source: 'legacy',
+        asOf: null,
+        fetchedAt: null,
+      };
     return {
       quotesRub: {
         USD: divideDecimal('1', rub),

@@ -112,7 +112,7 @@ test('reset requires confirmation; cancel and Escape preserve all records', asyn
   await dialog.press('Escape');
   await expect(dialog).toHaveCount(0);
   await showFinance(page);
-  await expect(assets(page)).toHaveText('$100.00');
+  await expect(assets(page)).toHaveText('Нужен курс');
   await expect(
     page.getByText('Миграция: требуется сверка (1)', { exact: true }),
   ).toBeVisible();
@@ -129,7 +129,7 @@ test('confirmed reset clears every section, survives reload and refreshes other 
   const other = await context.newPage();
   await other.goto('./');
   await showFinance(other);
-  await expect(assets(other)).toHaveText('$100.00');
+  await expect(assets(other)).toHaveText('Нужен курс');
   await page
     .getByRole('button', { name: 'Очистить данные', exact: true })
     .click();
@@ -170,9 +170,10 @@ test('confirmed reset clears every section, survives reload and refreshes other 
     'categories',
     'operations',
     'pending',
+    'obligations',
   ])
     expect(backup.finance[key]).toEqual([]);
-  expect(backup.finance.rates).toEqual({ USD: '1' });
+  expect(backup.finance.rates).toEqual({ RUB: '1' });
   expect(
     await page.evaluate(() =>
       localStorage.getItem('another-app-reset-fixture'),
@@ -180,7 +181,7 @@ test('confirmed reset clears every section, survives reload and refreshes other 
   ).toBe('keep');
   await page.reload();
   await showFinance(page);
-  await expect(assets(page)).toHaveText('$0.00');
+  await expect(assets(page)).toHaveText('0,00 ₽');
   await expect(page.getByRole('heading', { name: /Миграция/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Обзор', exact: true }).click();
   await expect(page.locator('.hero-progress > div')).toHaveAttribute(
@@ -188,7 +189,7 @@ test('confirmed reset clears every section, survives reload and refreshes other 
     'width: 0%;',
   );
   await showFinance(other);
-  await expect(assets(other)).toHaveText('$0.00');
+  await expect(assets(other)).toHaveText('0,00 ₽');
 });
 
 test('failed reset displays an error and keeps account data', async ({
@@ -214,5 +215,5 @@ test('failed reset displays an error and keeps account data', async ({
   );
   await page.getByRole('button', { name: 'Отмена', exact: true }).click();
   await showFinance(page);
-  await expect(assets(page)).toHaveText('$100.00');
+  await expect(assets(page)).toHaveText('Нужен курс');
 });

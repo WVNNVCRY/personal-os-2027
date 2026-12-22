@@ -1919,3 +1919,59 @@ footer span {
     padding: 20px;
   }
 }
+
+.debts-section {
+  margin: 24px 0;
+}
+.debt-row-open {
+  grid-template-columns:
+    minmax(0, 1.3fr) minmax(75px, 0.5fr) minmax(110px, 0.75fr)
+    minmax(150px, 1fr);
+}
+.debt-row-open > small {
+  color: var(--muted);
+  text-align: right;
+  font-size: 12px;
+}
+.debt-dialog-fields {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.debt-dialog-fields > .panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.debt-dialog-fields .table-panel {
+  overflow: auto;
+}
+.debt-dialog-fields .account-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.debt-period {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+@media (max-width: 900px) {
+  .debt-row-open {
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 0.6fr);
+  }
+  .debt-row-open > small {
+    grid-column: 1/-1;
+    text-align: left;
+    padding-left: 48px;
+  }
+  .debt-period {
+    flex-wrap: wrap;
+  }
+}

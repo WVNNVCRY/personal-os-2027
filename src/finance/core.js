@@ -1,30 +1,38 @@
+import { divideDecimal } from './rates.js';
 export const empty = () => ({
-  version: 2,
+  version: 3,
+  baseCurrency: 'RUB',
+  obligations: [],
   accounts: [],
   debts: [],
   categories: [],
   operations: [],
-  rates: { USD: '1' },
+  rates: { RUB: '1' },
   pending: [],
 });
 export const id = () => crypto.randomUUID();
 export function minor(value) {
   value = String(value).trim().replace(',', '.');
   if (!/^-?\d+(\.\d{1,2})?$/.test(String(value)))
-    throw Error('Введите сумму с точностью до цента');
+    throw Error('Введите сумму с точностью до копейки / цента');
   const [a, b = ''] = String(value).replace('-', '').split('.');
   const n = Number(a) * 100 + Number(b.padEnd(2, '0'));
   if (!Number.isSafeInteger(n)) throw Error('Слишком большая сумма');
   return String(value).startsWith('-') ? -n : n;
 }
-export function usd(n, c, s) {
+export function rub(n, c, s) {
   const r = String(s.rates[c] || '');
   if (!/^\d+(\.\d{1,8})?$/.test(r) || Number(r) <= 0)
-    throw Error('Укажите курс ' + c + ' к USD');
+    throw Error('Укажите курс ' + c + ' к RUB');
   const [a, b = ''] = r.split('.');
   const scale = 10n ** BigInt(b.length);
   const product = BigInt(n) * BigInt(a + b);
-  return Number((product + (product < 0n ? -scale / 2n : scale / 2n)) / scale);
+  const result = Number(
+    (product + (product < 0n ? -scale / 2n : scale / 2n)) / scale,
+  );
+  if (!Number.isSafeInteger(result))
+    throw Error('Превышен допустимый размер суммы');
+  return result;
 }
 export function balances(s) {
   const accounts = Object.fromEntries(s.accounts.map((a) => [a.id, 0]));
@@ -38,7 +46,7 @@ export function balances(s) {
   for (const o of s.operations) {
     const d = debts[o.debt];
     const n = o.amount;
-    const u = o.usd;
+    const u = o.rub ?? 0;
     switch (o.type) {
       case 'adjustment':
         accounts[o.account] += n * o.direction;
@@ -68,6 +76,8 @@ export function balances(s) {
         break;
       case 'debtOpening':
         d.principal += n;
+        d.interest += o.openingInterest || 0;
+        d.fees += o.openingFees || 0;
         break;
       case 'purchase':
         d.principal += n;
@@ -88,17 +98,33 @@ export function balances(s) {
         d.interest -= o.interest;
         d.fees -= o.fees;
         d.paid += n;
-        cashflow -= o.cashUsd;
+        cashflow -= o.cashRub ?? 0;
         break;
       default:
         throw Error('Неизвестный тип операции');
     }
   }
-  return { accounts, debts, income, expense, cashflow, adjustments };
+  const unvalued = s.operations.filter(
+    (o) =>
+      ([
+        'income',
+        'expense',
+        'refund',
+        'purchase',
+        'creditRefund',
+        'interest',
+        'fees',
+        'adjustment',
+      ].includes(o.type) &&
+        o.rub === null) ||
+      (o.type === 'repayment' && o.cashRub === null),
+  ).length;
+  return { accounts, debts, income, expense, cashflow, adjustments, unvalued };
 }
 export function validate(s) {
-  if (s.rates?.USD !== '1') throw Error('Базовый курс USD должен быть 1');
-  if (s.version !== 2) throw Error('Неверная версия');
+  if (s.rates?.RUB !== '1' || s.baseCurrency !== 'RUB')
+    throw Error('Базовая валюта должна быть RUB');
+  if (s.version !== 3) throw Error('Неверная версия');
   for (const key of [
     'accounts',
     'debts',
@@ -114,11 +140,25 @@ export function validate(s) {
     if (
       !Number.isSafeInteger(o.amount) ||
       o.amount < 0 ||
-      !Number.isSafeInteger(o.usd) ||
+      !(
+        (Number.isSafeInteger(o.rub) && o.rub >= 0) ||
+        (o.rub === null && o.legacyValuation === true)
+      ) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(o.date)
     )
       throw Error('Некорректная операция');
-    for (const a of [...s.accounts, ...s.debts]) usd(0, a.currency, s);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(o.date) ||
+      new Date(o.date + 'T00:00:00Z').toISOString().slice(0, 10) !== o.date
+    )
+      throw Error('Неверная дата операции');
+    if (
+      o.type === 'debtOpening' &&
+      ['openingInterest', 'openingFees'].some(
+        (k) => !Number.isSafeInteger(o[k] ?? 0) || (o[k] ?? 0) < 0,
+      )
+    )
+      throw Error('Проверьте начальные компоненты долга');
     if (
       o.type === 'adjustment' &&
       (![1, -1].includes(o.direction) || !o.title?.trim())
@@ -167,19 +207,73 @@ export function validate(s) {
       o.type === 'transfer' &&
       (!s.accounts.some((a) => a.id === o.to) ||
         o.to === o.account ||
+        (!o.legacyValuation &&
+          (o.amount <= 0 ||
+            (account?.currency ===
+              s.accounts.find((a) => a.id === o.to)?.currency &&
+              o.received !== o.amount))) ||
         !Number.isSafeInteger(o.received) ||
         o.received <= 0)
     )
       throw Error('Проверьте перевод');
     if (
       o.type === 'repayment' &&
-      (['principal', 'interest', 'fees', 'cash', 'cashUsd'].some(
+      (['principal', 'interest', 'fees', 'cash'].some(
         (k) => !Number.isSafeInteger(o[k]) || o[k] < 0,
       ) ||
+        !(
+          (Number.isSafeInteger(o.cashRub) && o.cashRub >= 0) ||
+          (o.cashRub === null && o.legacyValuation === true)
+        ) ||
         o.cash <= 0 ||
+        o.amount <= 0 ||
+        (!o.legacyValuation &&
+          account?.currency === debt?.currency &&
+          o.cash !== o.amount) ||
         o.principal + o.interest + o.fees !== o.amount)
     )
       throw Error('Распределение не совпадает с платежом');
+  }
+  if (!Array.isArray(s.obligations || []))
+    throw Error('Неверные обязательства');
+  if (
+    new Set((s.obligations || []).map((x) => x.id)).size !==
+    (s.obligations || []).length
+  )
+    throw Error('Повторяющийся период');
+  for (const period of s.obligations || []) {
+    if (
+      !s.debts.some((d) => d.id === period.debt) ||
+      !Number.isSafeInteger(period.amount) ||
+      period.amount < 0 ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(period.due) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(period.start) ||
+      period.start > period.due ||
+      [period.start, period.due].some(
+        (date) =>
+          !Number.isFinite(Date.parse(date)) ||
+          new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) !== date,
+      )
+    )
+      throw Error('Проверьте обязательный платёж');
+  }
+  for (const o of s.operations) {
+    if (
+      o.obligation &&
+      (o.type !== 'repayment' ||
+        !(s.obligations || []).some(
+          (p) =>
+            p.id === o.obligation && p.debt === o.debt && o.date >= p.start,
+        ))
+    )
+      throw Error('Платёж не соответствует периоду');
+  }
+  for (const period of s.obligations || []) {
+    const paid = s.operations
+      .filter((o) => o.type === 'repayment' && o.obligation === period.id)
+      .reduce((n, o) => n + o.amount, 0);
+    if (!Number.isSafeInteger(paid))
+      throw Error('Превышен допустимый размер суммы');
   }
   const chronological = {
     ...s,
@@ -209,15 +303,22 @@ export function validate(s) {
   }
   const totals = balances(s);
   if (
+    ['income', 'expense', 'cashflow', 'adjustments'].some(
+      (k) => !Number.isSafeInteger(totals[k]),
+    ) ||
     Object.values(totals.accounts).some((n) => !Number.isSafeInteger(n)) ||
-    Object.values(totals.debts).some((d) =>
-      Object.values(d).some((n) => !Number.isSafeInteger(n)),
+    Object.values(totals.debts).some(
+      (d) =>
+        Object.values(d).some((n) => !Number.isSafeInteger(n)) ||
+        !Number.isSafeInteger(d.principal + d.interest + d.fees),
     )
   )
     throw Error('Превышен допустимый размер суммы');
   return s;
 }
-export function add(s, o) {
+export function add(s, o, { historicalEdit = false } = {}) {
+  if (!historicalEdit && s.debts.find((d) => d.id === o.debt)?.archived)
+    throw Error('Долг в архиве');
   const debtType = [
     'debtOpening',
     'purchase',
@@ -229,7 +330,7 @@ export function add(s, o) {
   const currency =
     (debtType
       ? s.debts.find((d) => d.id === o.debt)?.currency
-      : s.accounts.find((a) => a.id === o.account)?.currency) || 'USD';
+      : s.accounts.find((a) => a.id === o.account)?.currency) || 'RUB';
   return validate({
     ...s,
     operations: [
@@ -242,7 +343,19 @@ export function add(s, o) {
           Date.now(),
         ),
         ...o,
-        usd: usd(o.amount, currency, s),
+        rub: rub(valuationAmount(o), currency, s),
+        rateToRub: s.rates[currency],
+        ...(o.type === 'repayment'
+          ? {
+              cashRub: rub(
+                o.cash,
+                s.accounts.find((a) => a.id === o.account)?.currency,
+                s,
+              ),
+              cashRateToRub:
+                s.rates[s.accounts.find((a) => a.id === o.account)?.currency],
+            }
+          : {}),
       },
     ],
   });
@@ -262,9 +375,11 @@ export function minimum(d, b) {
   const total = b.principal + b.interest + b.fees;
   return Math.min(
     total,
-    d.minimumMode === 'percent'
-      ? Math.round((total * Number(d.minimum)) / 100)
-      : minor(d.minimum || '0'),
+    d.minimumMode === 'none'
+      ? 0
+      : d.minimumMode === 'percent'
+        ? percentage(total, d.minimum)
+        : minor(d.minimum || '0'),
   );
 }
 
@@ -280,21 +395,35 @@ export function revise(state, operationId, changes) {
     order: previous.order,
   };
   const sameValuation =
-    ['type', 'date', 'amount'].every(
+    ['type', 'date', 'amount', 'openingInterest', 'openingFees'].every(
       (key) => previous[key] === operation[key],
     ) &&
     ['account', 'debt'].every(
       (key) => (previous[key] || '') === (operation[key] || ''),
     );
+  if (
+    operation.type === 'repayment' &&
+    (operation.amount !== previous.amount ||
+      operation.cash !== previous.cash) &&
+    state.accounts.find((a) => a.id === operation.account)?.currency ===
+      state.debts.find((d) => d.id === operation.debt)?.currency &&
+    operation.cash !== operation.amount
+  )
+    throw Error('В одной валюте сумма списания должна совпадать с погашением');
   if (operation.type === 'repayment') {
     const sameCash =
       previous.type === 'repayment' &&
       previous.account === operation.account &&
       previous.cash === operation.cash &&
       previous.date === operation.date;
-    operation.cashUsd = sameCash
-      ? previous.cashUsd
-      : usd(
+    if (!sameCash)
+      operation.cashRateToRub =
+        state.rates[
+          state.accounts.find((a) => a.id === operation.account)?.currency
+        ];
+    operation.cashRub = sameCash
+      ? previous.cashRub
+      : rub(
           operation.cash,
           state.accounts.find((account) => account.id === operation.account)
             ?.currency,
@@ -302,7 +431,7 @@ export function revise(state, operationId, changes) {
         );
   }
   if (sameValuation) {
-    operation.usd = previous.usd;
+    operation.rub = previous.rub;
     return validate({
       ...state,
       operations: state.operations.map((item) =>
@@ -310,11 +439,171 @@ export function revise(state, operationId, changes) {
       ),
     });
   }
-  return add(
+  const result = add(
     {
       ...state,
       operations: state.operations.filter((item) => item.id !== operationId),
     },
     operation,
+    { historicalEdit: true },
   );
+  if (
+    operation.type === 'repayment' &&
+    previous.account === operation.account &&
+    previous.cash === operation.cash &&
+    previous.date === operation.date
+  ) {
+    const saved = result.operations.at(-1);
+    saved.cashRub = previous.cashRub;
+    saved.cashRateToRub = previous.cashRateToRub;
+    saved.legacyValuation = previous.legacyValuation;
+  }
+  return validate(result);
+}
+
+export function percentage(amount, value) {
+  const rate = String(value);
+  if (!/^\d+(\.\d{1,4})?$/.test(rate)) throw Error('Некорректный процент');
+  const [whole, fraction = ''] = rate.split('.'),
+    scale = 10n ** BigInt(fraction.length) * 100n;
+  const result = Number(
+    (BigInt(amount) * BigInt(whole + fraction) + scale / 2n) / scale,
+  );
+  if (!Number.isSafeInteger(result))
+    throw Error('Слишком большой процент или сумма');
+  return result;
+}
+export function operationCurrency(state, o) {
+  return [
+    'debtOpening',
+    'purchase',
+    'creditRefund',
+    'interest',
+    'fees',
+    'repayment',
+  ].includes(o.type)
+    ? state.debts.find((d) => d.id === o.debt)?.currency
+    : state.accounts.find((a) => a.id === o.account)?.currency;
+}
+export function upgradeFinance(state) {
+  if (state.version === 3) return state;
+  if (state.version !== 2) throw Error('Неверная версия финансов');
+  if (state.rates?.USD !== '1')
+    throw Error('Неверный базовый курс старой версии');
+  const rates = { RUB: '1' };
+  if (state.rates?.RUB) {
+    for (const [currency, value] of Object.entries(state.rates))
+      rates[currency] = divideDecimal(value, state.rates.RUB);
+  }
+  const next = {
+    ...state,
+    version: 3,
+    baseCurrency: 'RUB',
+    rates,
+    obligations: [],
+    migration: {
+      from: 2,
+      at: new Date().toISOString(),
+      historicalRatesMissing: true,
+    },
+    operations: state.operations.map((o) => {
+      const currency = operationCurrency(state, o),
+        cashCurrency = state.accounts.find((a) => a.id === o.account)?.currency;
+      return {
+        ...o,
+        legacyValuation: true,
+        rub:
+          currency === 'RUB' || valuationAmount(o) === 0
+            ? valuationAmount(o)
+            : null,
+        ...(o.type === 'repayment'
+          ? { cashRub: cashCurrency === 'RUB' ? o.cash : null }
+          : {}),
+      };
+    }),
+  };
+  return validate(next);
+}
+export function valueHistorical(state, operationId, rate, cashRate) {
+  const o = state.operations.find((o) => o.id === operationId);
+  if (!o || !o.legacyValuation) throw Error('Историческая операция не найдена');
+  const currency = operationCurrency(state, o),
+    valuation = {
+      ...state,
+      rates: { ...state.rates, [currency]: String(rate) },
+    };
+  if (currency === 'RUB' && String(rate) !== '1')
+    throw Error('Курс RUB должен быть 1');
+  const updated = {
+    ...o,
+    rub: rub(valuationAmount(o), currency, valuation),
+    rateToRub: String(rate),
+    valuationSource: 'manual-historical',
+  };
+  if (o.type === 'repayment') {
+    const cashCurrency = state.accounts.find(
+      (a) => a.id === o.account,
+    )?.currency;
+    const selected =
+      cashCurrency === currency
+        ? rate
+        : cashCurrency === 'RUB'
+          ? '1'
+          : cashRate;
+    updated.cashRub = rub(o.cash, cashCurrency, {
+      ...state,
+      rates: { ...state.rates, [cashCurrency]: String(selected) },
+    });
+    updated.cashRateToRub = String(selected);
+  }
+  return validate({
+    ...state,
+    operations: state.operations.map((item) =>
+      item.id === o.id ? updated : item,
+    ),
+  });
+}
+
+export function currentTotals(state) {
+  const b = balances(state);
+  const sum = (items, get) => {
+    let n = 0n;
+    try {
+      for (const item of items)
+        n += BigInt(rub(get(item), item.currency, state));
+      const total = Number(n);
+      if (!Number.isSafeInteger(total)) throw Error('Слишком большая сумма');
+      return total;
+    } catch {
+      return null;
+    }
+  };
+  const assets = sum(state.accounts, (a) => b.accounts[a.id]),
+    liabilities = sum(
+      state.debts,
+      (d) =>
+        b.debts[d.id].principal + b.debts[d.id].interest + b.debts[d.id].fees,
+    );
+  return {
+    assets,
+    liabilities,
+    net: safeDifference(assets, liabilities),
+  };
+}
+
+export function valuationAmount(operation) {
+  const value =
+    operation.amount +
+    (operation.type === 'debtOpening'
+      ? (operation.openingInterest || 0) + (operation.openingFees || 0)
+      : 0);
+  if (!Number.isSafeInteger(value))
+    throw Error('Превышен допустимый размер суммы');
+  return value;
+}
+
+export function safeDifference(left, right) {
+  if (left === null || right === null) return null;
+  const result = Number(BigInt(left) - BigInt(right));
+  return Number.isSafeInteger(result) ? result : null;
 }

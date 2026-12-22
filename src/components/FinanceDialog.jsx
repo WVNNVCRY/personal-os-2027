@@ -6,6 +6,7 @@ import { X, ArrowLeft } from 'lucide-react';
 export default function FinanceDialog({
   title,
   onClose,
+  returnFocus,
   onBack,
   viewKey,
   busy = false,
@@ -14,7 +15,9 @@ export default function FinanceDialog({
   const panel = useRef(null),
     close = useRef(null),
     body = useRef(null),
-    titleId = useId();
+    titleId = useId(),
+    restoreFocus = useRef(returnFocus);
+  restoreFocus.current = returnFocus;
   useEffect(() => {
     const previous = document.activeElement,
       overflow = document.body.style.overflow;
@@ -33,10 +36,12 @@ export default function FinanceDialog({
       background.forEach((element, i) => {
         element.inert = inert[i];
       });
-      const target = previous?.isConnected
-        ? previous
-        : document.querySelector('.account-row-open') ||
-          document.querySelector('.accounts-toolbar input');
+      const target =
+        restoreFocus.current?.() ||
+        (previous?.isConnected
+          ? previous
+          : document.querySelector('.account-row-open') ||
+            document.querySelector('.accounts-toolbar input'));
       target?.focus({ preventScroll: true });
     };
   }, []);

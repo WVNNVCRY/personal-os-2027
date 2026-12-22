@@ -6,16 +6,16 @@ import {
   balances,
   minor,
   validate,
-  usd,
+  rub,
   migrate,
 } from '../src/finance/core.js';
 function fixture() {
   const s = empty();
   s.accounts = [
-    { id: 'a', currency: 'USD' },
-    { id: 'b', currency: 'USD' },
+    { id: 'a', currency: 'RUB' },
+    { id: 'b', currency: 'RUB' },
   ];
-  s.debts = [{ id: 'd', currency: 'USD' }];
+  s.debts = [{ id: 'd', currency: 'RUB' }];
   return s;
 }
 const op = (s, o) => add(s, { date: '2026-12-01', ...o });
@@ -23,7 +23,7 @@ test('decimal parsing and FX rounding', () => {
   assert.equal(minor('0.29'), 29);
   assert.equal(minor('-1.01'), -101);
   assert.throws(() => minor('1.001'));
-  assert.equal(usd(101, 'EUR', { rates: { EUR: '1.5' } }), 152);
+  assert.equal(rub(101, 'EUR', { rates: { EUR: '1.5' } }), 152);
 });
 test('repayment is cashflow, interest recognized once', () => {
   let s = fixture();
@@ -39,7 +39,7 @@ test('repayment is cashflow, interest recognized once', () => {
     interest: 1000,
     fees: 0,
     cash: 11000,
-    cashUsd: 11000,
+    cashRub: 11000,
   });
   const b = balances(s);
   assert.equal(b.expense, 1000);
@@ -78,7 +78,7 @@ test('deletion recalculates and rejects orphan repayment', () => {
     interest: 0,
     fees: 0,
     cash: 1000,
-    cashUsd: 1000,
+    cashRub: 1000,
   });
   assert.throws(() => validate({ ...s, operations: s.operations.slice(1) }));
   assert.equal(
@@ -161,7 +161,7 @@ test('invalid references, transfer destinations and repayments are rejected', ()
       interest: 0,
       fees: 0,
       cash: 100,
-      cashUsd: 100,
+      cashRub: 100,
     },
     { type: 'unknown', amount: 1 },
   ])
@@ -180,11 +180,11 @@ test('invalid imports and chronological overpayment are rejected', () => {
   const s = fixture();
   assert.throws(() => validate({ ...s, version: 1 }));
   assert.throws(() => validate({ ...s, operations: null }));
-  assert.throws(() => validate({ ...s, rates: { USD: '2' } }));
+  assert.throws(() => validate({ ...s, rates: { RUB: '2' } }));
   assert.throws(() =>
     validate({ ...s, categories: [{ id: 'a' }, { id: 'a' }] }),
   );
-  assert.throws(() => usd(1, 'XYZ', s));
+  assert.throws(() => rub(1, 'XYZ', s));
   assert.throws(() => minor('9007199254740991'));
   let x = op(s, {
     type: 'debtOpening',

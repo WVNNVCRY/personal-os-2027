@@ -213,7 +213,7 @@ test('refresh revalues balances but preserves old expenses and description-only 
   );
   await account.getByLabel('Начальный остаток').fill('100');
   await account.getByRole('button', { name: 'Создать', exact: true }).click();
-  await expect(metric(page, 'Активы')).toHaveText('$125.00');
+  await expect(metric(page, 'Активы')).toHaveText('12 500,00 ₽');
   const operation = form(page, 'Новая операция');
   await choose(
     page,
@@ -225,7 +225,7 @@ test('refresh revalues balances but preserves old expenses and description-only 
   await operation
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
-  await expect(metric(page, 'Расходы за всё время')).toHaveText('$12.50');
+  await expect(metric(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
   version = 1;
   await page.clock.install();
   await page.clock.fastForward(61000);
@@ -233,8 +233,8 @@ test('refresh revalues balances but preserves old expenses and description-only 
     .getByRole('button', { name: 'Обновить курсы', exact: true })
     .click();
   await expect(eur(page)).toHaveText('120,00 RUB');
-  await expect(metric(page, 'Активы')).toHaveText('$90.00');
-  await expect(metric(page, 'Расходы за всё время')).toHaveText('$12.50');
+  await expect(metric(page, 'Активы')).toHaveText('10 800,00 ₽');
+  await expect(metric(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
   const row = page.getByRole('row').filter({
     has: page.getByRole('cell', {
       name: 'Historical FX expense',
@@ -247,7 +247,7 @@ test('refresh revalues balances but preserves old expenses and description-only 
   await edit
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
-  await expect(metric(page, 'Расходы за всё время')).toHaveText('$12.50');
+  await expect(metric(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
   await page.evaluate(() => window.scrollTo(0, 0));
   mkdirSync('.artifacts', { recursive: true });
   await page.screenshot({ path: '.artifacts/rates-rub-dark.png' });

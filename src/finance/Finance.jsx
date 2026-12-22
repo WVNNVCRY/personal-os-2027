@@ -1,3 +1,6 @@
+import Debts from './Debts.jsx';
+import HistoricalValuation from './HistoricalValuation.jsx';
+import { plannedPayments } from './debts.js';
 import FinanceDialog from '../components/FinanceDialog';
 import { useRef } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
@@ -16,12 +19,23 @@ import RatesPanel from './RatesPanel';
 import Select from '../components/Select';
 import Input from '../components/Input';
 import React, { useState } from 'react';
-import { add, balances, id, minor, minimum, revise, usd } from './core';
+import {
+  add,
+  balances,
+  id,
+  minor,
+  minimum,
+  revise,
+  rub,
+  currentTotals,
+  valuationAmount,
+  safeDifference,
+} from './core';
 import { mutate } from './store';
 import { operationLabels as labels } from './operation-labels.js';
 
 const money = (n) =>
-  new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(
+  new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' }).format(
     n / 100,
   );
 export default function Finance({ state: s, onChange, rateStatus }) {
@@ -33,12 +47,14 @@ export default function Finance({ state: s, onChange, rateStatus }) {
     [operationType, OperationType] = useState('expense'),
     [historyDate, HD] = useState(''),
     [accountWindow, SetAccountWindow] = useState(null),
-    [busy, Busy] = useState(false);
+    [busy, Busy] = useState(false),
+    [debtModalOpen, DebtModalOpen] = useState(false);
   const saving = useRef(false);
   const operationModal = accountWindow?.screen === 'operation';
   const historyModal = accountWindow?.screen === 'history';
   const hidden = !!s?.preferences?.hideAmounts;
-  const display = (n) => (hidden ? '••••••' : money(n));
+  const display = (n) =>
+    hidden ? '••••••' : n === null ? 'Нужен курс' : money(n);
   const backToDetails = (notice = '') => {
     E('');
     Edit(null);
@@ -154,20 +170,10 @@ export default function Finance({ state: s, onChange, rateStatus }) {
       <Input name={name} type={type} defaultValue={value} required />
     </label>
   );
-  const assets = Object.entries(b.accounts).reduce(
-      (n, [k, v]) => n + usd(v, s.accounts.find((a) => a.id === k).currency, s),
-      0,
-    ),
-    liabilities = Object.entries(b.debts).reduce(
-      (n, [k, v]) =>
-        n +
-        usd(
-          v.principal + v.interest + v.fees,
-          s.debts.find((a) => a.id === k).currency,
-          s,
-        ),
-      0,
-    );
+  const { assets, liabilities, net } = currentTotals(s);
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() + 30);
+  const planned = plannedPayments(s, cutoff.toLocaleDateString('en-CA'));
   const operationForm = (
     <form
       id="operation-form"
@@ -209,7 +215,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           if (f.type === 'repayment') {
             for (const k of ['principal', 'interest', 'fees', 'cash'])
               o[k] = minor(f[k]);
-            o.cashUsd = usd(
+            o.cashRub = rub(
               o.cash,
               x.accounts.find((a) => a.id === o.account).currency,
               x,
@@ -334,11 +340,13 @@ export default function Finance({ state: s, onChange, rateStatus }) {
               defaultValue={edit?.debt || ''}
             >
               <option value="">Не применяется</option>
-              {s.debts.map((a) => (
-                <option value={a.id} key={a.id}>
-                  {a.name} · {a.currency}
-                </option>
-              ))}
+              {s.debts
+                .filter((a) => !a.archived || a.id === edit?.debt)
+                .map((a) => (
+                  <option value={a.id} key={a.id}>
+                    {a.name} · {a.currency}
+                  </option>
+                ))}
             </Select>
           </label>
         )}
@@ -389,6 +397,24 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             >
               <option value="1">Увеличение</option>
               <option value="-1">Уменьшение</option>
+            </Select>
+          </label>
+        )}
+        {operationType === 'repayment' && (
+          <label className="field">
+            Обязательство по выписке
+            <Select
+              name="obligation"
+              aria-label="Обязательство по выписке"
+              defaultValue={edit?.obligation || ''}
+            >
+              <option value="">Без привязки / досрочное</option>
+              {(s.obligations || []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {s.debts.find((d) => d.id === p.debt)?.name} · {p.start} —{' '}
+                  {p.due}
+                </option>
+              ))}
             </Select>
           </label>
         )}
@@ -493,7 +519,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             <th>Описание</th>
             <th>Тип</th>
             <th>Сумма</th>
-            <th>USD на дату записи</th>
+            <th>RUB на дату записи</th>
             <th>Действия</th>
           </tr>
         </thead>
@@ -517,9 +543,11 @@ export default function Finance({ state: s, onChange, rateStatus }) {
                 <td>
                   {hidden
                     ? '••••••'
-                    : `${['opening', 'adjustment'].includes(o.type) && o.direction === -1 ? '−' : ''}${(o.amount / 100).toFixed(2)}`}
+                    : `${['opening', 'adjustment'].includes(o.type) && o.direction === -1 ? '−' : ''}${(valuationAmount(o) / 100).toFixed(2)}`}
                 </td>
-                <td>{display(o.usd)}</td>
+                <td>
+                  {o.rub === null ? 'Нужен исторический курс' : display(o.rub)}
+                </td>
                 <td>
                   <button
                     className="text-btn"
@@ -564,7 +592,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
       <div className="page-heading">
         <div>
           <h1>Финансы 2.0</h1>
-          <p>USD · локальная база · журнал как источник истины</p>
+          <p>RUB · локальная база · журнал как источник истины</p>
         </div>
       </div>
       <button
@@ -580,7 +608,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         {hidden ? <Eye size={16} /> : <EyeOff size={16} />}{' '}
         {hidden ? 'Показать суммы' : 'Скрыть суммы'}
       </button>
-      {error && !accountWindow && (
+      {error && !accountWindow && !debtModalOpen && (
         <div role="alert" className="hint-box">
           {error}
         </div>
@@ -589,11 +617,16 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         {[
           ['Активы', assets],
           ['Долги', liabilities],
-          ['Чистый капитал', assets - liabilities],
+          ['Чистый капитал', net],
           ['Доходы за всё время', b.income],
           ['Расходы за всё время', b.expense],
           ['Денежный поток за всё время', b.cashflow],
           ['Корректировки остатков', b.adjustments],
+          ['Обязательства до 30 дней', planned.unvalued ? null : planned.total],
+          [
+            'После этих обязательств',
+            planned.unvalued ? null : safeDifference(assets, planned.total),
+          ],
         ].map(([k, v]) => (
           <div key={k}>
             <small>{k}</small>
@@ -601,6 +634,12 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           </div>
         ))}
       </div>
+      <HistoricalValuation state={s} apply={apply} />
+      {b.unvalued > 0 && (
+        <p className="hint-box">
+          Исторические итоги частичные: {b.unvalued} записей без оценки в RUB.
+        </p>
+      )}
       {s.pending.length > 0 && (
         <div className="panel">
           <h3>Миграция: требуется сверка ({s.pending.length})</h3>
@@ -627,158 +666,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         busy={busy}
         onOpen={openAccount}
       />
-      <form
-        className="panel form-panel"
-        onSubmit={submit((x, f) => {
-          if (
-            !Number.isFinite(Number(f.rate)) ||
-            Number(f.rate) < 0 ||
-            Number(f.minimum) < 0 ||
-            (Number(f.minimum) > 100 && f.minimumMode === 'percent')
-          )
-            throw Error('Некорректная ставка или платёж');
-          const d = { ...f, id: id(), limit: minor(f.limit) };
-          x.debts.push(d);
-          return add(x, {
-            type: 'debtOpening',
-            debt: d.id,
-            amount: minor(f.balance),
-            date: f.date,
-          });
-        })}
-      >
-        <h3>Добавить долг</h3>
-        <div className="finance-fields">
-          {field('name', 'Название')}
-          <label className="field">
-            Тип
-            <Select aria-label="Тип" name="type">
-              <option value="card">Кредитка</option>
-              <option value="loan">Кредит</option>
-              <option value="personal">Личный долг</option>
-            </Select>
-          </label>
-          {field('currency', 'Валюта', 'text', 'USD')}
-          {field('balance', 'Текущий долг', 'text', '0')}
-          {field('rate', 'Ставка %', 'number', '0')}
-          <label className="field">
-            Период ставки
-            <Select aria-label="Период ставки" name="ratePeriod">
-              <option value="year">Годовая</option>
-              <option value="month">Месячная</option>
-            </Select>
-          </label>
-          {field('minimum', 'Обязательный платёж', 'text', '0')}
-          <label className="field">
-            Режим обязательного платежа
-            <Select aria-label="Режим обязательного платежа" name="minimumMode">
-              <option value="fixed">Фиксированная сумма в валюте долга</option>
-              <option value="percent">% от текущего долга</option>
-            </Select>
-          </label>
-          {field('limit', 'Кредитный лимит (0 — нет)', 'text', '0')}
-          {field(
-            'date',
-            'Дата остатка',
-            'date',
-            new Date().toLocaleDateString('en-CA'),
-          )}
-          {field('due', 'Следующий платёж', 'date')}
-          {field('paymentDay', 'День платежа', 'number', '1')}
-        </div>
-        <button className="primary-btn">Создать долг</button>
-      </form>
-      <div className="panel">
-        <h3>Долги и кредитки</h3>
-        {s.debts.map((d) => {
-          const v = b.debts[d.id],
-            total = v.principal + v.interest + v.fees;
-          return (
-            <div key={d.id} className="hint-box">
-              <b>
-                {d.name} · {hidden ? '••••••' : (total / 100).toFixed(2)}{' '}
-                {d.currency}
-              </b>
-              <p className={hidden ? 'amounts-masked' : ''}>
-                Основной долг {(v.principal / 100).toFixed(2)} · проценты{' '}
-                {(v.interest / 100).toFixed(2)} · комиссии{' '}
-                {(v.fees / 100).toFixed(2)} · выплачено{' '}
-                {(v.paid / 100).toFixed(2)}
-              </p>
-              <p className={hidden ? 'amounts-masked' : ''}>
-                Платёж {(minimum(d, v) / 100).toFixed(2)} · {d.due} · ставка{' '}
-                {d.rate}% / {d.ratePeriod === 'year' ? 'год' : 'месяц'} ·
-                доступный лимит{' '}
-                {d.limit ? ((d.limit - total) / 100).toFixed(2) : '—'}
-              </p>
-              <p className={hidden ? 'amounts-masked' : ''}>
-                Прогноз процентов за условный месяц:{' '}
-                {(
-                  (v.principal * Number(d.rate)) /
-                  (d.ratePeriod === 'year' ? 1200 : 100) /
-                  100
-                ).toFixed(2)}{' '}
-                {d.currency}. Не начисляется автоматически; льготный период не
-                моделируется.
-              </p>
-            </div>
-          );
-        })}
-      </div>
-      <form
-        className="panel form-panel"
-        onSubmit={submit((x, f) => {
-          const d = x.debts.find((d) => d.id === f.debt);
-          if (!d) throw Error('Выберите долг');
-          if (
-            !Number.isFinite(Number(f.rate)) ||
-            Number(f.rate) < 0 ||
-            Number(f.minimum) < 0 ||
-            (f.minimumMode === 'percent' && Number(f.minimum) > 100) ||
-            Number(f.paymentDay) < 1 ||
-            Number(f.paymentDay) > 31
-          )
-            throw Error('Проверьте параметры долга');
-          Object.assign(d, {
-            name: f.name,
-            rate: f.rate,
-            minimum: f.minimum,
-            minimumMode: f.minimumMode,
-            ratePeriod: f.ratePeriod,
-            due: f.due,
-            paymentDay: f.paymentDay,
-            limit: minor(f.limit),
-          });
-          return x;
-        })}
-      >
-        <h3>Изменить параметры долга</h3>
-        <div className="finance-fields">
-          {select('debt', s.debts)}
-          {field('name', 'Новое название')}
-          {field('rate', 'Ставка %', 'number', '0')}
-          <label className="field">
-            Период ставки
-            <Select aria-label="Период ставки" name="ratePeriod">
-              <option value="year">Годовая</option>
-              <option value="month">Месячная</option>
-            </Select>
-          </label>
-          {field('minimum', 'Обязательный платёж', 'text', '0')}
-          <label className="field">
-            Режим обязательного платежа
-            <Select aria-label="Режим обязательного платежа" name="minimumMode">
-              <option value="fixed">Фиксированная сумма</option>
-              <option value="percent">Процент</option>
-            </Select>
-          </label>
-          {field('limit', 'Лимит', 'text', '0')}
-          {field('due', 'Следующий платёж', 'date')}
-          {field('paymentDay', 'День платежа', 'number', '1')}
-        </div>
-        <button className="secondary-btn">Обновить параметры</button>
-        <p>Остаток меняется через операции в журнале.</p>
-      </form>
+      <Debts state={s} onChange={onChange} onDialogChange={DebtModalOpen} />
       <form
         className="panel form-panel"
         onSubmit={submit((x, f) => {

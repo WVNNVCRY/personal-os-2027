@@ -18,7 +18,7 @@ import {
 } from '../src/finance/accounts.js';
 const fields = {
   name: '  Карта  ',
-  currency: 'USD',
+  currency: 'RUB',
   type: 'Дебетовая карта',
   balance: '100,00',
   date: '2026-01-01',

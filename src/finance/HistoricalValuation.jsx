@@ -1,0 +1,68 @@
+import React, { useState } from 'react';
+import Input from '../components/Input';
+import Select from '../components/Select';
+import { operationCurrency, valueHistorical, valuationAmount } from './core';
+export default function HistoricalValuation({ state, apply }) {
+  const operations = state.operations.filter(
+      (o) => o.rub === null || (o.type === 'repayment' && o.cashRub === null),
+    ),
+    [selected, S] = useState('');
+  if (!operations.length) return null;
+  const op = operations.find((o) => o.id === selected) || operations[0],
+    currency = operationCurrency(state, op),
+    cashCurrency = state.accounts.find((a) => a.id === op.account)?.currency;
+  return (
+    <section className="panel">
+      <h3>Историческая оценка в RUB: требуется сверка</h3>
+      <p>
+        У {operations.length} операций нет исторического курса к RUB. Остатки в
+        исходных валютах сохранены. Итоги доходов, расходов и денежного потока
+        учитывают только оценённые записи; текущий курс не подставляется в
+        прошлое.
+      </p>
+      <form
+        key={op.id}
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const f = Object.fromEntries(new FormData(e.currentTarget));
+          await apply((s) => valueHistorical(s, op.id, f.rate, f.cashRate));
+        }}
+      >
+        <div className="finance-fields">
+          <label className="field">
+            Операция
+            <Select
+              aria-label="Историческая операция"
+              value={op.id}
+              onChange={(e) => S(e.target.value)}
+            >
+              {operations.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.date} · {o.title || o.type} · {valuationAmount(o) / 100}{' '}
+                  {operationCurrency(state, o)}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="field">
+            RUB за 1 {currency} на дату операции
+            <Input
+              name="rate"
+              required
+              defaultValue={currency === 'RUB' ? '1' : ''}
+            />
+          </label>
+          {op.type === 'repayment' &&
+            cashCurrency !== currency &&
+            cashCurrency !== 'RUB' && (
+              <label className="field">
+                RUB за 1 {cashCurrency} при списании
+                <Input name="cashRate" required />
+              </label>
+            )}
+        </div>
+        <button className="secondary-btn">Подтвердить исторический курс</button>
+      </form>
+    </section>
+  );
+}

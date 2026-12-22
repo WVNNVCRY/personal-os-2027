@@ -41,7 +41,7 @@ test('custom select supports keyboard, Escape, outside click, form values and re
   await choose(
     page,
     account.getByRole('combobox', { name: 'Валюта', exact: true }),
-    'USD',
+    'RUB',
   );
   await account.getByLabel('Название', { exact: true }).fill('Cash test');
   await account.getByRole('button', { name: 'Создать', exact: true }).click();
@@ -114,13 +114,16 @@ for (const theme of ['dark', 'light']) {
     await page.evaluate(() => window.scrollTo(0, 0));
     mkdirSync('.artifacts', { recursive: true });
     await page.screenshot({ path: `.artifacts/controls-${theme}.png` });
+    await page
+      .getByRole('button', { name: 'Добавить долг', exact: true })
+      .click();
     const mode = form(page, 'Добавить долг').getByRole('combobox', {
-      name: 'Режим обязательного платежа',
+      name: 'Правило обязательного платежа',
     });
     await mode.click();
     await expect(
       page.getByRole('option', {
-        name: 'Фиксированная сумма в валюте долга',
+        name: 'Фиксированная сумма',
         exact: true,
       }),
     ).toBeVisible();

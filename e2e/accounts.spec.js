@@ -16,7 +16,7 @@ async function open(page) {
   await page.goto('./');
   await page.getByRole('button', { name: 'Финансы', exact: true }).click();
 }
-async function account(page, name, balance = '100', currency = 'USD') {
+async function account(page, name, balance = '100', currency = 'RUB') {
   const f = form(page, 'Добавить счёт');
   await f.getByLabel('Название', { exact: true }).fill(name);
   await choose(
@@ -111,7 +111,7 @@ test('row edit, colors, privacy, drag order, archive and export/import persist',
   await page.getByRole('button', { name: 'Показать суммы' }).click();
   await action(page, 'Переименованная', 'В архив');
   await expect(row(page, 'Переименованная')).toHaveCount(0);
-  await expect(summary(page, 'Активы')).toHaveText('$100.00');
+  await expect(summary(page, 'Активы')).toHaveText('100,00 ₽');
   await choose(
     page,
     page.getByRole('combobox', { name: 'Статус счетов' }),
@@ -147,7 +147,7 @@ test('quick operations, overdraft, reconciliation and replacement update one led
     f = form(page, 'Новая операция');
   await expect(
     f.getByRole('combobox', { name: 'Счёт', exact: true }),
-  ).toHaveText('Основная · USD');
+  ).toHaveText('Основная · RUB');
   await expect(
     f.getByRole('combobox', { name: 'Счёт назначения', exact: true }),
   ).toHaveCount(0);
@@ -178,7 +178,7 @@ test('quick operations, overdraft, reconciliation and replacement update one led
     '−20,00',
   );
   await close(page);
-  await expect(summary(page, 'Расходы за всё время')).toHaveText('$10.50');
+  await expect(summary(page, 'Расходы за всё время')).toHaveText('10,50 ₽');
   dialog = await details(page, 'Вторая');
   await expect(dialog.locator('.account-recent-list li').first()).toContainText(
     '+20,00',
@@ -191,7 +191,7 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   await check.getByRole('button', { name: 'Внести корректировку' }).click();
   await saved(page, 'Остаток сверен');
   await expect(dialog).toContainText('Сверено');
-  await expect(summary(page, 'Активы')).toHaveText('$88.50');
+  await expect(summary(page, 'Активы')).toHaveText('88,50 ₽');
   await dialog.getByRole('button', { name: 'Вся история' }).click();
   const operation = dialog.getByRole('row').filter({
     has: page.getByRole('cell', {
@@ -208,11 +208,11 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   );
   await edit.getByRole('button', { name: 'Сохранить операцию' }).click();
   await saved(page);
-  await expect(summary(page, 'Расходы за всё время')).toHaveText('$11.50');
+  await expect(summary(page, 'Расходы за всё время')).toHaveText('11,50 ₽');
   await expect(dialog).toContainText('Требует повторной сверки');
   await dialog.getByRole('button', { name: 'Вся история' }).click();
   await operation.getByRole('button', { name: 'Удалить' }).click();
-  await expect(summary(page, 'Активы')).toHaveText('$89.50');
+  await expect(summary(page, 'Активы')).toHaveText('89,50 ₽');
   await dialog.getByRole('button', { name: 'Назад', exact: true }).click();
   await expect(
     dialog.locator('.account-details-balance > strong'),
@@ -221,7 +221,7 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   await action(page, 'Вторая', 'Операции');
   await expect(
     dialog.getByRole('combobox', { name: 'Счёт в журнале' }),
-  ).toHaveText('Вторая · USD');
+  ).toHaveText('Вторая · RUB');
   await expect(
     dialog.getByRole('row').filter({
       has: page.getByRole('cell', { name: 'Покупка', exact: true }),
@@ -276,7 +276,9 @@ for (const theme of ['dark', 'light'])
       ).toBeLessThanOrEqual(1);
     }
     await page.setViewportSize({ width: 1440, height: 1000 });
-    await page.locator('.accounts-list').scrollIntoViewIfNeeded();
+    await page
+      .locator('.accounts-section .accounts-list')
+      .scrollIntoViewIfNeeded();
     mkdirSync('.artifacts', { recursive: true });
     await page.screenshot({ path: `.artifacts/account-rows-${theme}.png` });
     const dialog = await details(
@@ -346,7 +348,7 @@ test('opening correction preview, empty-account currency, deletion and offline p
     .getByRole('button', { name: 'Исправить остаток', exact: true })
     .click();
   await saved(page, 'Начальный остаток исправлен');
-  await expect(summary(page, 'Доходы за всё время')).toHaveText('$0.00');
+  await expect(summary(page, 'Доходы за всё время')).toHaveText('0,00 ₽');
   await close(page);
   await account(page, 'Пустой', '0');
   await action(page, 'Пустой', 'Редактировать');
@@ -427,7 +429,7 @@ test('one dialog navigates between details and every action; menu and keyboard p
     ).toHaveText(type);
     await expect(
       dialog.getByRole('combobox', { name: 'Счёт', exact: true }),
-    ).toHaveText('Модальная карта · USD');
+    ).toHaveText('Модальная карта · RUB');
     await dialog.getByLabel('Сумма', { exact: true }).fill('12.34');
     const combo = dialog.getByRole('combobox', { name: 'Тип', exact: true });
     await combo.click();
@@ -443,7 +445,7 @@ test('one dialog navigates between details and every action; menu and keyboard p
       Math.abs((await page.evaluate(() => window.scrollY)) - y),
     ).toBeLessThanOrEqual(1);
   }
-  await expect(summary(page, 'Активы')).toHaveText('$100.00');
+  await expect(summary(page, 'Активы')).toHaveText('100,00 ₽');
   await dialog
     .getByRole('button', { name: 'Редактировать', exact: true })
     .click();
@@ -519,7 +521,7 @@ for (const theme of ['dark', 'light'])
     ).toContainText('90,00');
     await close(page);
     await page.reload();
-    await expect(summary(page, 'Активы')).toHaveText('$90.00');
+    await expect(summary(page, 'Активы')).toHaveText('90,00 ₽');
   });
 
 test('failed database write keeps values; double retry saves one operation then shows details', async ({
@@ -542,7 +544,7 @@ test('failed database write keeps values; double retry saves one operation then 
     'запись временно недоступна',
   );
   await expect(dialog.getByLabel('Описание')).toHaveValue('Надёжная запись');
-  await expect(summary(page, 'Активы')).toHaveText('$100.00');
+  await expect(summary(page, 'Активы')).toHaveText('100,00 ₽');
   await page.evaluate(() => {
     IDBObjectStore.prototype.put = window.originalFinancialPut;
     delete window.originalFinancialPut;
@@ -560,7 +562,7 @@ test('failed database write keeps values; double retry saves one operation then 
       .filter({ hasText: 'Надёжная запись' }),
   ).toHaveCount(1);
   await close(page);
-  await expect(summary(page, 'Активы')).toHaveText('$90.00');
+  await expect(summary(page, 'Активы')).toHaveText('90,00 ₽');
 });
 
 test('details show five chronological operations, manual FX, private notes and native transfer directions', async ({
@@ -578,15 +580,15 @@ test('details show five chronological operations, manual FX, private notes and n
   await fx
     .getByRole('button', { name: 'Сохранить курсы', exact: true })
     .click();
-  await account(page, 'Доллары', '100');
+  await account(page, 'Доллары', '100', 'USD');
   await account(page, 'Евро', '100', 'EUR');
   let dialog = await details(page, 'Евро');
   await expect(dialog.locator('.account-details-balance')).toContainText(
-    '125,00',
+    '12 500,00',
   );
   await expect(dialog).toContainText('Ручной курс');
   await close(page);
-  await expect(row(page, 'Евро')).not.toContainText('125,00');
+  await expect(row(page, 'Евро')).not.toContainText('12 500,00');
   dialog = await details(page, 'Доллары');
   for (const [date, title] of [
     ['2026-01-03', 'Третье'],
@@ -661,7 +663,7 @@ test('details archive, restore and delete keep balances and return safely to the
   await expect(
     dialog.getByRole('button', { name: 'Списать', exact: true }),
   ).toHaveCount(0);
-  await expect(summary(page, 'Активы')).toHaveText('$100.00');
+  await expect(summary(page, 'Активы')).toHaveText('100,00 ₽');
   await dialog
     .getByRole('button', { name: 'Восстановить', exact: true })
     .click();
@@ -680,6 +682,6 @@ test('details archive, restore and delete keep balances and return safely to the
       name: 'Открыть счёт Остаётся',
     }),
   ).toBeFocused();
-  await expect(summary(page, 'Активы')).toHaveText('$100.00');
+  await expect(summary(page, 'Активы')).toHaveText('100,00 ₽');
   expect(errors).toEqual([]);
 });

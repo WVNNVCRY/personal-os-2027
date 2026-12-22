@@ -51,7 +51,7 @@ import './style.css';
 import './components/controls.css';
 import FinanceV2 from './finance/Finance';
 import { initialize, snapshot, mutate } from './finance/store';
-import { balances, usd, migrate } from './finance/core';
+import { balances, rub, migrate, currentTotals } from './finance/core';
 
 const initial = {
   theme: 'dark',
@@ -177,11 +177,13 @@ const nav = [
   ['creative', 'Творчество', Palette],
 ];
 const money = (n) =>
-  new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(Number(n) || 0);
+  n === null
+    ? 'Нужен курс'
+    : new Intl.NumberFormat('ru-RU', {
+        style: 'currency',
+        currency: 'RUB',
+        maximumFractionDigits: 0,
+      }).format(Number(n) || 0);
 const today = () => new Date().toISOString().slice(0, 10);
 function App() {
   const [data, setData] = useState(() => {
@@ -296,16 +298,9 @@ function App() {
     discretionary = 0,
     debtPayment = 0;
   const totalDebt = finance
-    ? Object.entries(fb.debts).reduce(
-        (n, [k, v]) =>
-          n +
-          usd(
-            v.principal + v.interest + v.fees,
-            finance.debts.find((d) => d.id === k).currency,
-            finance,
-          ),
-        0,
-      ) / 100
+    ? currentTotals(finance).liabilities === null
+      ? null
+      : currentTotals(finance).liabilities / 100
     : 0;
   const paidDebt = data.debts.reduce((s, x) => s + Number(x.paid || 0), 0);
   const spent = data.transactions.reduce(
@@ -469,7 +464,7 @@ function App() {
                 <Stat
                   icon={Wallet}
                   label="Доход за всё время"
-                  value={money(income)}
+                  value={fb?.unvalued ? 'Требуется сверка' : money(income)}
                   note="По журналу операций"
                   tone="green"
                 />
@@ -544,7 +539,11 @@ function App() {
                     </button>
                   </div>
                   <div className="budget-total">
-                    <strong>{money((fb?.cashflow || 0) / 100)}</strong>
+                    <strong>
+                      {fb?.unvalued
+                        ? 'Требуется сверка'
+                        : money((fb?.cashflow || 0) / 100)}
+                    </strong>
                     <span>фактический денежный поток за всё время</span>
                   </div>
                   <div className="hint-box">
@@ -789,192 +788,6 @@ function Goals({ data, update, openModal }) {
             </div>
           </div>
         ))}
-      </div>
-    </>
-  );
-}
-function Finance({ data, update, openModal, totalDebt, exportData }) {
-  const income = 2000,
-    expense = 650 + 500 + 350;
-  const tx = data.transactions;
-  return (
-    <>
-      <PageHead
-        eyebrow="MONEY & FREEDOM"
-        title="Финансы"
-        desc="Управляй денежным потоком, долгами и накоплениями."
-        action={
-          <button
-            className="primary-btn"
-            onClick={() => openModal({ type: 'transaction' })}
-          >
-            <Plus size={16} /> Добавить операцию
-          </button>
-        }
-      />
-      <div className="finance-summary">
-        <div>
-          <small>ОБЩИЙ ДОЛГ · ПРЕДВАРИТЕЛЬНО</small>
-          <strong>{money(totalDebt)}</strong>
-          <span>Уточни остатки кредиток и кредита для точного расчёта</span>
-        </div>
-        <div>
-          <small>ДОХОД В МЕСЯЦ</small>
-          <strong>$2,000</strong>
-          <span>Текущий ориентир</span>
-        </div>
-        <div>
-          <small>РАСЧЁТНЫЙ ОСТАТОК</small>
-          <strong className="green-text">$500</strong>
-          <span>До прочих неучтённых расходов</span>
-        </div>
-      </div>
-      <div className="two-col">
-        <div className="panel">
-          <div className="panel-head">
-            <div>
-              <h3>Структура бюджета</h3>
-              <p>Базовый сценарий, USD / месяц</p>
-            </div>
-          </div>
-          <div className="budget-bars big">
-            <BudgetBar label="Обязательные расходы" amount={650} />
-            <BudgetBar label="Необязательные расходы" amount={500} />
-            <BudgetBar label="Долговые платежи" amount={350} />
-            <BudgetBar label="Не распределено" amount={500} />
-          </div>
-          <div className="hint-box">
-            Это стартовая модель на основе твоих оценок. Фактические операции
-            добавляй отдельно.
-          </div>
-        </div>
-        <div className="panel">
-          <div className="panel-head">
-            <div>
-              <h3>Цели накоплений</h3>
-              <p>Целевые суммы и прогресс</p>
-            </div>
-          </div>
-          <Saving label="Ремонт квартиры родителей" target={5000} current={0} />
-          <Saving label="Фонд переезда" target={2500} current={0} />
-          <Saving label="Резерв" target={1000} current={0} />
-          <p className="muted small">
-            Суммы накоплений можно будет редактировать после уточнения бюджета.
-          </p>
-        </div>
-      </div>
-      <div className="panel table-panel">
-        <div className="panel-head">
-          <div>
-            <h3>Долги и обязательства</h3>
-            <p>Добавь каждую кредитку и кредит отдельно</p>
-          </div>
-          <button
-            className="secondary-btn"
-            onClick={() => openModal({ type: 'debt' })}
-          >
-            <Plus size={15} /> Добавить долг
-          </button>
-        </div>
-        {data.debts.length === 0 ? (
-          <Empty
-            icon={Wallet}
-            title="Долги пока не детализированы"
-            text="Известна общая сумма чуть больше $10 000. Добавь баланс, ставку и минимальный платёж каждой задолженности."
-          />
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Название</th>
-                <th>Остаток</th>
-                <th>Ставка</th>
-                <th>Мин. платёж</th>
-                <th>Уплачено</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.debts.map((d) => (
-                <tr key={d.id}>
-                  <td>{d.name}</td>
-                  <td>{money(d.balance)}</td>
-                  <td>{d.rate}%</td>
-                  <td>{money(d.minimum)}</td>
-                  <td>{money(d.paid)}</td>
-                  <td>
-                    <button
-                      className="tiny-btn"
-                      onClick={() =>
-                        update(
-                          'debts',
-                          data.debts.filter((x) => x.id !== d.id),
-                        )
-                      }
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-      <div className="panel table-panel">
-        <div className="panel-head">
-          <div>
-            <h3>История операций</h3>
-            <p>Локальный журнал доходов и расходов</p>
-          </div>
-        </div>
-        {tx.length === 0 ? (
-          <Empty
-            icon={ListTodo}
-            title="Операций пока нет"
-            text="Добавляй реальные расходы и платежи, чтобы постепенно получить точную аналитику."
-          />
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Дата</th>
-                <th>Описание</th>
-                <th>Категория</th>
-                <th>Тип</th>
-                <th>Сумма</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {tx
-                .slice()
-                .reverse()
-                .map((t) => (
-                  <tr key={t.id}>
-                    <td>{t.date}</td>
-                    <td>{t.title}</td>
-                    <td>{t.category}</td>
-                    <td>{t.kind}</td>
-                    <td>{money(t.amount)}</td>
-                    <td>
-                      <button
-                        className="tiny-btn"
-                        onClick={() =>
-                          update(
-                            'transactions',
-                            tx.filter((x) => x.id !== t.id),
-                          )
-                        }
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        )}
       </div>
     </>
   );
@@ -1904,15 +1717,15 @@ function Modal({ modal, close, data, update, notify }) {
           {modal.type === 'debt' && (
             <>
               {field('name', 'Название долга', 'text', 'Кредитка / кредит')}
-              {field('balance', 'Текущий остаток, USD', 'number')}
+              {field('balance', 'Текущий остаток, RUB', 'number')}
               {field('rate', 'Процентная ставка, %', 'number')}
-              {field('minimum', 'Минимальный платёж, USD', 'number')}
+              {field('minimum', 'Минимальный платёж, RUB', 'number')}
             </>
           )}
           {modal.type === 'transaction' && (
             <>
               {field('title', 'Описание')}
-              {field('amount', 'Сумма, USD', 'number')}
+              {field('amount', 'Сумма, RUB', 'number')}
               <label className="field">
                 Тип
                 <Select

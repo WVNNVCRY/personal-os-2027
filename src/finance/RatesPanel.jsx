@@ -63,7 +63,7 @@ export default function RatesPanel({ state, onChange, status }) {
         </span>
       </div>
       <p>
-        Котировки в рублях за 1 единицу валюты. Валюта финансового учёта — USD.
+        Котировки в рублях за 1 единицу валюты. Базовая валюта аналитики — RUB.
       </p>
       <label className="field">
         Режим курсов

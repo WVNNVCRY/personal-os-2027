@@ -22,7 +22,7 @@ async function account(
   page,
   name = 'Test account',
   balance = '1000',
-  currency = 'USD',
+  currency = 'RUB',
 ) {
   const f = form(page, 'Добавить счёт');
   await f.getByLabel('Название', { exact: true }).fill(name);
@@ -57,13 +57,13 @@ async function operation(
     await choose(
       page,
       f.getByRole('combobox', { name: 'Счёт', exact: true }),
-      `${accountName} · USD`,
+      `${accountName} · RUB`,
     );
   if (debtName)
     await choose(
       page,
       f.getByRole('combobox', { name: 'Долг', exact: true }),
-      `${debtName} · USD`,
+      `${debtName} · RUB`,
     );
   for (const [name, value] of Object.entries(components))
     await f.locator(`[name="${name}"]`).fill(value);
@@ -126,7 +126,7 @@ test('account, expense, edit, delete and reload recalculate the same ledger', as
 }) => {
   await finance(page);
   await account(page);
-  await expect(card(page, 'Активы')).toHaveText('$1,000.00');
+  await expect(card(page, 'Активы')).toHaveText('1 000,00 ₽');
   await operation(page, {
     type: 'expense',
     title: 'Test purchase',
@@ -134,22 +134,22 @@ test('account, expense, edit, delete and reload recalculate the same ledger', as
     accountName: 'Test account',
   });
   await expect(row(page, 'Test purchase')).toBeVisible();
-  await expect(card(page, 'Активы')).toHaveText('$987.66');
-  await expect(card(page, 'Расходы за всё время')).toHaveText('$12.34');
+  await expect(card(page, 'Активы')).toHaveText('987,66 ₽');
+  await expect(card(page, 'Расходы за всё время')).toHaveText('12,34 ₽');
   await row(page, 'Test purchase')
     .getByRole('button', { name: 'Изменить' })
     .click();
   const edit = form(page, 'Редактировать операцию');
   await edit.getByLabel('Сумма', { exact: true }).fill('20');
   await edit.getByRole('button', { name: 'Сохранить операцию' }).click();
-  await expect(card(page, 'Активы')).toHaveText('$980.00');
+  await expect(card(page, 'Активы')).toHaveText('980,00 ₽');
   await page.reload();
-  await expect(card(page, 'Активы')).toHaveText('$980.00');
+  await expect(card(page, 'Активы')).toHaveText('980,00 ₽');
   await row(page, 'Test purchase')
     .getByRole('button', { name: 'Удалить' })
     .click();
-  await expect(card(page, 'Активы')).toHaveText('$1,000.00');
-  await expect(card(page, 'Денежный поток за всё время')).toHaveText('$0.00');
+  await expect(card(page, 'Активы')).toHaveText('1 000,00 ₽');
+  await expect(card(page, 'Денежный поток за всё время')).toHaveText('0,00 ₽');
 });
 
 test('credit purchase, interest and split repayment do not double count expenses', async ({
@@ -157,26 +157,34 @@ test('credit purchase, interest and split repayment do not double count expenses
 }) => {
   await finance(page);
   await account(page);
+  await page
+    .getByRole('button', { name: 'Добавить долг', exact: true })
+    .click();
   const debt = form(page, 'Добавить долг');
   await debt.getByLabel('Название', { exact: true }).fill('Test card');
-  await debt.getByLabel('Текущий долг').fill('500');
-  await debt.getByLabel('Следующий платёж').fill('2027-01-15');
+  await debt.getByLabel('Основной долг', { exact: true }).fill('500');
+  await debt.getByLabel('Ближайшая дата платежа').fill('2027-01-15');
   await debt.getByRole('button', { name: 'Создать долг' }).click();
-  await expect(card(page, 'Долги')).toHaveText('$500.00');
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Закрыть окно' })
+    .click();
+  await expect(card(page, 'Долги')).toHaveText('500,00 ₽');
   await operation(page, {
     type: 'purchase',
     title: 'Card purchase',
     amount: '50',
     debtName: 'Test card',
   });
-  await expect(card(page, 'Долги')).toHaveText('$550.00');
+  await expect(card(page, 'Долги')).toHaveText('550,00 ₽');
   await operation(page, {
     type: 'interest',
     title: 'Statement interest',
     amount: '10',
     debtName: 'Test card',
   });
-  await expect(card(page, 'Расходы за всё время')).toHaveText('$60.00');
+  await expect(card(page, 'Расходы за всё время')).toHaveText('60,00 ₽');
   await operation(page, {
     type: 'repayment',
     title: 'Split payment',
@@ -188,11 +196,11 @@ test('credit purchase, interest and split repayment do not double count expenses
     fees: '0',
     cash: '110',
   });
-  await expect(card(page, 'Долги')).toHaveText('$450.00');
-  await expect(card(page, 'Активы')).toHaveText('$890.00');
-  await expect(card(page, 'Расходы за всё время')).toHaveText('$60.00');
+  await expect(card(page, 'Долги')).toHaveText('450,00 ₽');
+  await expect(card(page, 'Активы')).toHaveText('890,00 ₽');
+  await expect(card(page, 'Расходы за всё время')).toHaveText('60,00 ₽');
   await expect(card(page, 'Денежный поток за всё время')).toHaveText(
-    '-$110.00',
+    '-110,00 ₽',
   );
   await row(page, 'Statement interest')
     .getByRole('button', { name: 'Удалить' })
@@ -214,9 +222,9 @@ test('invalid money is rejected without creating a partial operation', async ({
     amount: '0.001',
     accountName: 'Test account',
   });
-  await expect(page.getByRole('alert')).toContainText('точностью до цента');
+  await expect(page.getByRole('alert')).toContainText('точностью до копейки');
   await expect(row(page, 'Invalid amount')).toHaveCount(0);
-  await expect(card(page, 'Активы')).toHaveText('$1,000.00');
+  await expect(card(page, 'Активы')).toHaveText('1 000,00 ₽');
 });
 
 test('manual FX values a foreign account and preserves historical expense', async ({
@@ -235,7 +243,7 @@ test('manual FX values a foreign account and preserves historical expense', asyn
     .getByRole('button', { name: 'Сохранить курсы', exact: true })
     .click();
   await account(page, 'Euro account', '100', 'EUR');
-  await expect(card(page, 'Активы')).toHaveText('$125.00');
+  await expect(card(page, 'Активы')).toHaveText('12 500,00 ₽');
   const f = form(page, 'Новая операция');
   await choose(
     page,
@@ -247,13 +255,13 @@ test('manual FX values a foreign account and preserves historical expense', asyn
     title: 'Euro purchase',
     amount: '10',
   });
-  await expect(card(page, 'Расходы за всё время')).toHaveText('$12.50');
+  await expect(card(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
   await fx.getByLabel('1 EUR, RUB').fill('150');
   await fx
     .getByRole('button', { name: 'Сохранить курсы', exact: true })
     .click();
-  await expect(card(page, 'Активы')).toHaveText('$135.00');
-  await expect(card(page, 'Расходы за всё время')).toHaveText('$12.50');
+  await expect(card(page, 'Активы')).toHaveText('13 500,00 ₽');
+  await expect(card(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
 });
 
 test('export/import restores finance together with other sections', async ({
@@ -273,14 +281,14 @@ test('export/import restores finance together with other sections', async ({
     amount: '10',
     accountName: 'Backup account',
   });
-  await expect(card(page, 'Активы')).toHaveText('$311.09');
+  await expect(card(page, 'Активы')).toHaveText('311,09 ₽');
   await page.getByRole('button', { name: 'Настройки', exact: true }).click();
   await page.locator('input[type="file"]').setInputFiles(path);
   await expect(
     page.getByText('Данные восстановлены', { exact: true }),
   ).toBeVisible();
   await page.getByRole('button', { name: 'Финансы', exact: true }).click();
-  await expect(card(page, 'Активы')).toHaveText('$321.09');
+  await expect(card(page, 'Активы')).toHaveText('321,09 ₽');
   await expect(row(page, 'After backup')).toHaveCount(0);
 });
 
@@ -305,7 +313,7 @@ test('legacy records are preserved for review exactly once', async ({
   await expect(
     page.getByRole('heading', { name: 'Миграция: требуется сверка (2)' }),
   ).toBeVisible();
-  await expect(card(page, 'Долги')).toHaveText('$0.00');
+  await expect(card(page, 'Долги')).toHaveText('0,00 ₽');
   await page.reload();
   await expect(
     page.getByRole('heading', { name: 'Миграция: требуется сверка (2)' }),
@@ -339,7 +347,7 @@ test('production under a Pages path reloads offline and keeps unrelated caches',
   await expect(
     page.getByRole('heading', { name: 'Финансы 2.0' }),
   ).toBeVisible();
-  await expect(card(page, 'Активы')).toHaveText('$42.00');
+  await expect(card(page, 'Активы')).toHaveText('42,00 ₽');
   expect(await page.evaluate(() => caches.has('another-app-test-cache'))).toBe(
     true,
   );

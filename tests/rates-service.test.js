@@ -48,7 +48,7 @@ test('requests deduplicate, cache daily data and preserve concurrent financial w
   release();
   const result = await a;
   assert.equal(result.updated, true);
-  assert.equal(result.state.rates.RUB, '0.01');
+  assert.equal(result.state.rates.RUB, '1');
   assert.equal(result.state.categories.length, 1);
   await refreshRates({ fetcher, now: () => time + 2 * MIN_INTERVAL });
   assert.equal(calls, 1);
@@ -105,7 +105,7 @@ for (const action of ['manual', 'reset'])
     release();
     const result = await pending;
     assert.equal(result.updated, false);
-    if (action === 'manual') assert.equal(result.state.rates.EUR, '1.1');
+    if (action === 'manual') assert.equal(result.state.rates.EUR, '99');
     else assert.deepEqual(result.state, empty());
   });
 test('manual mode and request cooldown do not call providers', async () => {

@@ -1,0 +1,331 @@
+import {
+  add,
+  balances,
+  id,
+  minor,
+  minimum,
+  percentage,
+  revise,
+  validate,
+  rub,
+} from './core.js';
+import { today, transferQuote } from './accounts.js';
+export const debtTypes = {
+  card: 'Кредитка',
+  loan: 'Кредит',
+  personal: 'Личный долг',
+};
+export const debtTotal = (b) => b.principal + b.interest + b.fees;
+export function debtAt(state, debt, date) {
+  return balances({
+    ...state,
+    operations: state.operations.filter((o) => o.date <= date),
+  }).debts[debt];
+}
+export function allocate(amount, balance) {
+  if (
+    !Number.isSafeInteger(amount) ||
+    amount <= 0 ||
+    amount > debtTotal(balance)
+  )
+    throw Error('Сумма должна быть больше нуля и не превышать долг');
+  const fees = Math.min(amount, balance.fees),
+    interest = Math.min(amount - fees, balance.interest);
+  return { fees, interest, principal: amount - fees - interest };
+}
+export function saveDebt(state, fields, debtId) {
+  const old = state.debts.find((d) => d.id === debtId);
+  if (debtId && !old) throw Error('Долг не найден');
+  const name = fields.name.trim();
+  if (!name || name.length > 80 || !debtTypes[fields.type])
+    throw Error('Проверьте название и тип долга');
+  if (
+    !['RUB', 'USD', 'EUR', ...(old ? [old.currency] : [])].includes(
+      fields.currency,
+    )
+  )
+    throw Error('Выберите валюту');
+  const used =
+    state.operations.some(
+      (o) =>
+        o.debt === debtId &&
+        (o.type !== 'debtOpening' ||
+          o.amount ||
+          o.openingInterest ||
+          o.openingFees),
+    ) || (state.obligations || []).some((p) => p.debt === debtId);
+  if (
+    old &&
+    used &&
+    (old.currency !== fields.currency || old.type !== fields.type)
+  )
+    throw Error('Тип и валюта закреплены историей');
+  const rate = String(fields.rate || '0');
+  percentage(10000, rate);
+  const mode = fields.minimumMode || 'none';
+  if (!['none', 'fixed', 'percent'].includes(mode))
+    throw Error('Выберите правило платежа');
+  const min = String(fields.minimum || '0');
+  if (
+    (mode === 'fixed' && minor(min) < 0) ||
+    (mode === 'percent' && (Number(min) < 0 || Number(min) > 100))
+  )
+    throw Error('Проверьте обязательный платёж');
+  if (mode === 'percent') percentage(10000, min);
+  const day = Number(fields.paymentDay || 1);
+  if (!Number.isInteger(day) || day < 1 || day > 31)
+    throw Error('День платежа от 1 до 31');
+  const limit = minor(fields.limit || '0');
+  if (limit < 0) throw Error('Лимит не может быть отрицательным');
+  if (!['year', 'month'].includes(fields.ratePeriod))
+    throw Error('Выберите период ставки');
+  if (
+    fields.due &&
+    (!/^\d{4}-\d{2}-\d{2}$/.test(fields.due) ||
+      !Number.isFinite(Date.parse(fields.due)) ||
+      new Date(fields.due + 'T00:00:00Z').toISOString().slice(0, 10) !==
+        fields.due)
+  )
+    throw Error('Некорректная дата платежа');
+  const debt = {
+    ...old,
+    id: old?.id || id(),
+    name,
+    type: fields.type,
+    currency: fields.currency,
+    rate,
+    ratePeriod: fields.ratePeriod,
+    minimumMode: mode,
+    minimum: min,
+    limit: fields.type === 'card' ? limit : 0,
+    due: fields.due || '',
+    paymentDay: day,
+    note: fields.note || '',
+    color: fields.color || '#6366f1',
+    icon: fields.icon || '💳',
+  };
+  const next = {
+    ...state,
+    debts: old
+      ? state.debts.map((d) => (d.id === debt.id ? debt : d))
+      : [...state.debts, debt],
+  };
+  return old
+    ? validate(next)
+    : add(next, {
+        type: 'debtOpening',
+        debt: debt.id,
+        date: fields.date,
+        amount: minor(fields.balance || '0'),
+        openingInterest: minor(fields.openingInterest || '0'),
+        openingFees: minor(fields.openingFees || '0'),
+        title: 'Начальное состояние долга',
+      });
+}
+export function saveOpening(state, debt, fields) {
+  const op = state.operations.find(
+    (o) => o.debt === debt && o.type === 'debtOpening',
+  );
+  if (!op) throw Error('Начальная операция не найдена');
+  return revise(state, op.id, {
+    amount: minor(fields.balance),
+    openingInterest: minor(fields.openingInterest),
+    openingFees: minor(fields.openingFees),
+    date: fields.date,
+  });
+}
+export function confirmObligation(state, debt, fields, periodId) {
+  if (!state.debts.some((d) => d.id === debt)) throw Error('Долг не найден');
+  const amount = minor(fields.amount);
+  if (amount < 0) throw Error('Сумма не может быть отрицательной');
+  if (
+    (state.obligations || []).some(
+      (p) =>
+        p.debt === debt &&
+        p.start === fields.start &&
+        p.due === fields.due &&
+        p.id !== periodId,
+    )
+  )
+    throw Error('Этот период уже подтверждён');
+  const period = {
+    id: periodId || id(),
+    debt,
+    amount,
+    start: fields.start,
+    due: fields.due,
+    confirmedAt: new Date().toISOString(),
+  };
+  if (
+    periodId &&
+    !(state.obligations || []).some((p) => p.id === periodId && p.debt === debt)
+  )
+    throw Error('Период не найден');
+  return validate({
+    ...state,
+    obligations: periodId
+      ? state.obligations.map((p) => (p.id === periodId ? period : p))
+      : [...(state.obligations || []), period],
+  });
+}
+export function obligationState(state, period, date = today()) {
+  const paid = state.operations
+      .filter((o) => o.type === 'repayment' && o.obligation === period.id)
+      .reduce((sum, o) => sum + o.amount, 0),
+    remaining = Math.max(0, period.amount - paid);
+  const status = !remaining
+    ? 'Оплачен'
+    : period.due < date
+      ? 'Просрочен'
+      : paid
+        ? 'Частично оплачен'
+        : Date.parse(period.due) - Date.parse(date) <= 7 * 86400000
+          ? 'Скоро платёж'
+          : 'Ожидает оплаты';
+  return { ...period, paid, remaining, status };
+}
+export function nearestObligation(state, debt, date = today()) {
+  return (
+    (state.obligations || [])
+      .filter((p) => p.debt === debt)
+      .map((p) => obligationState(state, p, date))
+      .filter((p) => p.remaining > 0)
+      .sort((a, b) => a.due.localeCompare(b.due))[0] || null
+  );
+}
+export function monthlyDate(year, month, day) {
+  const last = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(Math.min(day, last)).padStart(2, '0')}`;
+}
+export function nextDue(debt, date = today()) {
+  if (debt.due && debt.due >= date) return debt.due;
+  const [y, m] = date.split('-').map(Number),
+    day = Number(debt.paymentDay || 1);
+  const candidate = monthlyDate(y, m - 1, day);
+  return candidate >= date
+    ? candidate
+    : monthlyDate(m === 12 ? y + 1 : y, m === 12 ? 0 : m, day);
+}
+export function repay(state, debt, fields, operationId) {
+  const d = state.debts.find((d) => d.id === debt),
+    a = state.accounts.find((a) => a.id === fields.account);
+  if (!d || !a || (!operationId && (d.archived || a.archived)))
+    throw Error('Выберите активный долг и счёт');
+  const amount = minor(fields.amount),
+    split = {
+      principal: minor(fields.principal),
+      interest: minor(fields.interest),
+      fees: minor(fields.fees),
+    };
+  if (
+    amount <= 0 ||
+    amount >
+      debtTotal(
+        debtAt(
+          {
+            ...state,
+            operations: state.operations.filter((o) => o.id !== operationId),
+          },
+          debt,
+          fields.date,
+        ),
+      )
+  )
+    throw Error('Платёж превышает долг на выбранную дату');
+  const operation = {
+    type: 'repayment',
+    debt,
+    account: a.id,
+    date: fields.date,
+    title: fields.title || 'Погашение долга',
+    amount,
+    cash: minor(fields.cash),
+    ...split,
+    obligation: fields.obligation || '',
+  };
+  return operationId
+    ? revise(state, operationId, operation)
+    : add(state, operation);
+}
+export function cashQuote(state, debt, account, amount) {
+  const d = state.debts.find((d) => d.id === debt),
+    a = state.accounts.find((a) => a.id === account);
+  if (!d || !a) throw Error('Выберите счёт');
+  const virtual = {
+    ...state,
+    accounts: [...state.accounts, { id: 'quote-debt', currency: d.currency }],
+  };
+  return transferQuote(virtual, 'quote-debt', a.id, amount);
+}
+export function archiveDebt(state, debt) {
+  return validate({
+    ...state,
+    debts: state.debts.map((d) =>
+      d.id === debt ? { ...d, archived: !d.archived } : d,
+    ),
+  });
+}
+export function deleteDebt(state, debt) {
+  if (
+    state.operations.some(
+      (o) =>
+        o.debt === debt &&
+        (o.type !== 'debtOpening' ||
+          o.amount ||
+          o.openingInterest ||
+          o.openingFees),
+    ) ||
+    (state.obligations || []).some((p) => p.debt === debt)
+  )
+    throw Error('Есть история — используйте архив');
+  return validate({
+    ...state,
+    debts: state.debts.filter((d) => d.id !== debt),
+    operations: state.operations.filter((o) => o.debt !== debt),
+  });
+}
+export function reorderDebts(state, source, destination) {
+  const list = [...state.debts],
+    from = list.findIndex((d) => d.id === source),
+    to = list.findIndex((d) => d.id === destination);
+  if (from < 0 || to < 0) throw Error('Долг не найден');
+  list.splice(to, 0, list.splice(from, 1)[0]);
+  return { ...state, debts: list };
+}
+export function forecastInterest(debt, balance) {
+  try {
+    const rate = String(debt.rate || 0);
+    if (!/^\d+(\.\d{1,4})?$/.test(rate)) return null;
+    const [whole, fraction = ''] = rate.split('.'),
+      scale =
+        10n ** BigInt(fraction.length) *
+        BigInt(debt.ratePeriod === 'year' ? 1200 : 100);
+    const value = Number(
+      (BigInt(balance.principal) * BigInt(whole + fraction) + scale / 2n) /
+        scale,
+    );
+    return Number.isSafeInteger(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+export { minimum };
+
+export function plannedPayments(state, through) {
+  let total = 0,
+    unvalued = 0;
+  for (const p of state.obligations || []) {
+    const d = state.debts.find((d) => d.id === p.debt),
+      remaining = obligationState(state, p).remaining;
+    if (p.due > through || !remaining) continue;
+    try {
+      const converted = rub(remaining, d.currency, state);
+      if (!Number.isSafeInteger(total + converted))
+        throw Error('Слишком большая сумма');
+      total += converted;
+    } catch {
+      unvalued++;
+    }
+  }
+  return { total, unvalued };
+}
