@@ -1,3 +1,5 @@
+import Habits from './habits/Habits';
+import { validateHabits } from './habits/core';
 import useRates from './finance/useRates';
 import ResetDataDialog from './components/ResetDataDialog';
 import { APP_STORAGE_KEY, readResetId, resetLocalData } from './storage/reset';
@@ -7,6 +9,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   Activity,
+  Repeat2,
   ArrowDownRight,
   ArrowUpRight,
   BookOpen,
@@ -163,6 +166,7 @@ const initial = {
   books: [],
   tasks: [],
   habits: [],
+  habitTrackers: [],
   monthly: [],
   notes: '',
 };
@@ -174,6 +178,7 @@ const nav = [
   ['english', 'Английский', Languages],
   ['reading', 'Книги', BookOpen],
   ['planning', 'Планирование', CalendarDays],
+  ['habits', 'Привычки', Repeat2],
   ['creative', 'Творчество', Palette],
 ];
 const money = (n) =>
@@ -246,6 +251,20 @@ function App() {
     notify('Данные очищены');
   };
   const update = (k, v) => setData((d) => ({ ...d, [k]: v }));
+  const changeHabits = (items) => {
+    validateHabits(items);
+    if (
+      readResetId(localStorage.getItem(APP_STORAGE_KEY)) !==
+      resetVersion.current
+    )
+      throw Error(
+        'Данные изменились в другой вкладке. Перезагрузите страницу.',
+      );
+    const next = { ...data, habitTrackers: items };
+    // Confirm persistence before closing a form or showing a successful mark.
+    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(next));
+    setData(next);
+  };
   const notify = (t) => {
     setToast(t);
     setTimeout(() => setToast(''), 2200);
@@ -282,6 +301,7 @@ function App() {
         const app = parsed.format === 'personal-os-2' ? parsed.app : parsed;
         if (!app || !Array.isArray(app.goals) || !Array.isArray(app.tasks))
           throw Error('Неверный формат резервной копии');
+        validateHabits(app.habitTrackers ?? []);
         if (parsed.finance) setFinance(await mutate(() => parsed.finance));
         else setFinance(await mutate(() => migrate(app)));
         setData({ ...initial, ...app, resetId: resetVersion.current });
@@ -611,6 +631,9 @@ function App() {
           )}
           {data.active === 'planning' && (
             <Planning data={data} update={update} openModal={setModal} />
+          )}
+          {data.active === 'habits' && (
+            <Habits items={data.habitTrackers || []} onChange={changeHabits} />
           )}
           {data.active === 'creative' && (
             <Creative data={data} update={update} openModal={setModal} />

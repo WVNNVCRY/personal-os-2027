@@ -1,0 +1,240 @@
+.habits-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 22px;
+  color: var(--muted);
+}
+.habits-toolbar .field {
+  width: 220px;
+}
+.habits-grid,
+.habits-empty {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+  align-items: start;
+}
+.habits-empty h3 {
+  margin-top: 16px;
+}
+.habits-empty p {
+  color: var(--muted);
+  line-height: 1.6;
+  margin-bottom: 0;
+}
+.habits-grid > .panel,
+.habits-empty > .panel {
+  margin: 0;
+  min-width: 0;
+}
+.habit-card-head {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+.habit-card-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.habit-card-head h3 {
+  overflow-wrap: anywhere;
+  margin: 0 0 5px;
+}
+.habit-mode-icon {
+  display: grid;
+  place-items: center;
+  background: var(--green-bg);
+  color: var(--green);
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+.habit-note {
+  color: var(--muted);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.habit-today {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 22px 0 16px;
+}
+.habit-today > strong {
+  font-size: 36px;
+  line-height: 1.2;
+}
+.habit-today > strong small {
+  font-size: 20px;
+  color: var(--muted);
+  font-weight: 500;
+}
+.habit-complete {
+  color: var(--green);
+}
+.habit-repeat-actions {
+  display: flex;
+  gap: 10px;
+}
+.habit-week {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  gap: 4px;
+  margin: 24px 0;
+}
+.habit-day {
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  border-radius: 7px;
+  padding: 7px 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  gap: 6px;
+}
+.habit-day small {
+  font-size: 10px;
+  color: var(--muted);
+}
+.habit-day span {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11px;
+}
+.habit-day.done {
+  background: var(--green-bg);
+  border-color: var(--green);
+}
+.habit-day.partial {
+  border-color: var(--amber);
+}
+.habit-day[aria-current='date'] {
+  outline: 2px solid var(--green);
+  outline-offset: 2px;
+}
+.habit-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 22px;
+  margin: 24px 0;
+}
+.habit-stats dt {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.habit-stats dd {
+  margin: 5px 0 0;
+  font-size: 23px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.habit-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+  margin-top: 22px;
+}
+.habit-card-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.habit-clock {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 24px 0;
+}
+.habit-clock > div {
+  border: 1px solid var(--line);
+  background: var(--panel2);
+  padding: 16px 6px;
+  border-radius: 10px;
+  text-align: center;
+  min-width: 0;
+}
+.habit-clock strong {
+  display: block;
+  font-size: clamp(24px, 2.4vw, 36px);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.habit-clock span {
+  display: block;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.habit-form {
+  display: grid;
+  gap: 18px;
+}
+.habit-form p,
+.habit-form h3 {
+  margin: 0;
+  line-height: 1.6;
+}
+.habit-form > button {
+  justify-self: start;
+}
+.habit-history {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  max-height: 350px;
+  overflow: auto;
+}
+.habit-history li {
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  line-height: 1.6;
+}
+.habit-history small {
+  display: block;
+  color: var(--muted);
+}
+.habits-section button:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+@media (min-width: 1700px) {
+  .habits-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1100px) {
+  .habits-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .habits-empty {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .habits-toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .habits-toolbar .field {
+    width: 100%;
+  }
+  .habit-week {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .habit-history li {
+    flex-wrap: wrap;
+  }
+}

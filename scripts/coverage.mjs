@@ -10,6 +10,7 @@ const result = spawnSync(
     '--test-coverage-include=src/finance/debts.js',
     '--test-coverage-include=src/finance/store.js',
     '--test-coverage-include=src/storage/reset.js',
+    '--test-coverage-include=src/habits/core.js',
     '--test-coverage-include=src/finance/rates.js',
     '--test-coverage-include=src/finance/rates-service.js',
     '--test-coverage-lines=85',
