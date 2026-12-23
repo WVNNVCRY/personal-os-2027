@@ -12,7 +12,8 @@ export default function FinanceDialog({
   busy = false,
   children,
 }) {
-  const panel = useRef(null),
+  const backdrop = useRef(null),
+    panel = useRef(null),
     close = useRef(null),
     body = useRef(null),
     titleId = useId(),
@@ -26,7 +27,12 @@ export default function FinanceDialog({
       'input[name="amount"],input[name="name"],input[name="balance"],input[inputmode="decimal"]',
     );
     (firstField || close.current)?.focus({ preventScroll: true });
-    const background = [...document.getElementById('root').children];
+    const background = [
+      ...document.getElementById('root').children,
+      ...[...document.querySelectorAll('.finance-dialog-backdrop')].filter(
+        (el) => el !== backdrop.current && !el.contains(backdrop.current),
+      ),
+    ];
     const inert = background.map((element) => element.inert);
     background.forEach((element) => {
       element.inert = true;
@@ -62,7 +68,7 @@ export default function FinanceDialog({
     if (e.key === 'Tab') {
       const focusable = [
         ...panel.current.querySelectorAll(
-          'button:not(:disabled),input:not(:disabled):not([type="hidden"]),textarea:not(:disabled),[tabindex="0"]',
+          'button:not(:disabled),input:not(:disabled):not([type="hidden"]),textarea:not(:disabled),summary,a[href],select:not(:disabled),[tabindex="0"]',
         ),
       ].filter((el) => el.getClientRects().length && el.tabIndex >= 0);
       const first = focusable[0],
@@ -82,6 +88,7 @@ export default function FinanceDialog({
   };
   return createPortal(
     <div
+      ref={backdrop}
       className="modal-backdrop finance-dialog-backdrop"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !busy) {

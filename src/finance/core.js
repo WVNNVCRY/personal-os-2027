@@ -316,7 +316,40 @@ export function validate(s) {
     throw Error('Превышен допустимый размер суммы');
   return s;
 }
+export function validDate(date) {
+  return (
+    typeof date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) &&
+    new Date(date + 'T00:00:00Z').toISOString().slice(0, 10) === date
+  );
+}
+function validateEntry(operation, previous) {
+  if (!validDate(operation.date)) throw Error('Неверная дата операции');
+  if (
+    (!previous || operation.date !== previous.date) &&
+    operation.date > new Date().toLocaleDateString('en-CA')
+  )
+    throw Error('Будущая дата недоступна для фактической операции');
+  if (
+    !['opening', 'debtOpening'].includes(operation.type) &&
+    operation.amount <= 0 &&
+    (!previous ||
+      operation.amount !== previous.amount ||
+      operation.type !== previous.type)
+  )
+    throw Error('Сумма операции должна быть больше нуля');
+}
 export function add(s, o, { historicalEdit = false } = {}) {
+  if (!historicalEdit) {
+    validateEntry({ date: new Date().toLocaleDateString('en-CA'), ...o });
+    if (
+      [o.account, o.to]
+        .filter(Boolean)
+        .some((id) => s.accounts.find((a) => a.id === id)?.archived)
+    )
+      throw Error('Счёт в архиве. Сначала восстановите его.');
+  }
   if (!historicalEdit && s.debts.find((d) => d.id === o.debt)?.archived)
     throw Error('Долг в архиве');
   const debtType = [
@@ -394,6 +427,59 @@ export function revise(state, operationId, changes) {
     id: previous.id,
     order: previous.order,
   };
+  validateEntry(operation, previous);
+  for (const key of ['account', 'to'])
+    if (
+      operation[key] !== previous[key] &&
+      state.accounts.find((a) => a.id === operation[key])?.archived
+    )
+      throw Error('Выберите активный счёт');
+  if (operation.type !== previous.type) {
+    if (operation.type !== 'transfer') {
+      delete operation.to;
+      delete operation.received;
+    }
+    if (operation.type !== 'repayment')
+      for (const key of [
+        'cash',
+        'cashRub',
+        'cashRateToRub',
+        'principal',
+        'interest',
+        'fees',
+        'obligation',
+      ])
+        delete operation[key];
+    if (
+      ![
+        'opening',
+        'income',
+        'expense',
+        'refund',
+        'transfer',
+        'repayment',
+        'adjustment',
+      ].includes(operation.type)
+    )
+      delete operation.account;
+    if (
+      ![
+        'debtOpening',
+        'purchase',
+        'creditRefund',
+        'interest',
+        'fees',
+        'repayment',
+      ].includes(operation.type)
+    )
+      delete operation.debt;
+    if (!['opening', 'adjustment'].includes(operation.type))
+      delete operation.direction;
+    if (operation.type !== 'debtOpening') {
+      delete operation.openingInterest;
+      delete operation.openingFees;
+    }
+  }
   const sameValuation =
     ['type', 'date', 'amount', 'openingInterest', 'openingFees'].every(
       (key) => previous[key] === operation[key],

@@ -1,3 +1,4 @@
+import { HelpLink } from './FinanceHelp';
 import React, { useEffect, useRef, useState, useId } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import Input from '../components/Input';
@@ -17,6 +18,7 @@ import {
   accountMovement,
   recentAccountOperations,
   accountActions,
+  accountActionReason,
 } from './accounts.js';
 import { operationLabels } from './operation-labels.js';
 const amount = (n, c) =>
@@ -63,6 +65,7 @@ export function AccountForm({ account, apply, close, state, onSaved }) {
         B(false);
       }}
     >
+      <HelpLink topic={account ? 'edit' : 'start'} />
       <h3>{account ? 'Редактировать счёт' : 'Добавить счёт'}</h3>
       {error && <p role="alert">{error}</p>}
       <div className="finance-fields">
@@ -460,7 +463,9 @@ export default function Accounts({ state: s, apply, hidden, busy, onOpen }) {
                       ) {
                         e.preventDefault();
                         const buttons = [
-                            ...menuRef.current.querySelectorAll('button'),
+                            ...menuRef.current.querySelectorAll(
+                              'button:not(:disabled)',
+                            ),
                           ],
                           index = buttons.indexOf(document.activeElement);
                         buttons[
@@ -485,10 +490,16 @@ export default function Accounts({ state: s, apply, hidden, busy, onOpen }) {
                         type="button"
                         role="menuitem"
                         key={action}
-                        disabled={busy}
+                        disabled={busy || !!accountActionReason(s, a, action)}
+                        title={accountActionReason(s, a, action)}
                         onClick={() => choose(a, action)}
                       >
                         {label}
+                        {accountActionReason(s, a, action) && (
+                          <small className="account-action-unavailable">
+                            {accountActionReason(s, a, action)}
+                          </small>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -584,7 +595,8 @@ export function AccountDetails({
                     key={action}
                     type="button"
                     className="secondary-btn"
-                    disabled={busy}
+                    disabled={busy || !!accountActionReason(s, a, action)}
+                    title={accountActionReason(s, a, action)}
                     onClick={() => onAction(action)}
                   >
                     {label}
@@ -592,6 +604,16 @@ export function AccountDetails({
                 ))}
             </div>
           )}
+          {!a.archived &&
+            ['transfer', 'repayment'].map(
+              (action) =>
+                accountActionReason(s, a, action) && (
+                  <small className="account-action-unavailable" key={action}>
+                    {accountActionReason(s, a, action)}
+                  </small>
+                ),
+            )}
+          <HelpLink topic="accounts" />
         </div>
         <section
           className="account-details-secondary"
@@ -683,7 +705,8 @@ export function AccountDetails({
               className={
                 action === 'delete' ? 'text-btn danger-btn' : 'text-btn'
               }
-              disabled={busy}
+              disabled={busy || !!accountActionReason(s, a, action)}
+              title={accountActionReason(s, a, action)}
               onClick={() => onAction(action)}
             >
               {label}
@@ -762,6 +785,7 @@ export function AccountMaintenance({
             onSaved('Начальный остаток исправлен');
         }}
       >
+        <HelpLink topic="opening" />
         <h3>Исправить начальный остаток</h3>
         <p>
           Это изменение истории, не новый доход. Последующие остатки будут
@@ -836,6 +860,7 @@ export function AccountMaintenance({
           onSaved('Остаток сверен');
       }}
     >
+      <HelpLink topic="check" />
       <h3>
         Сверить остаток: {s.accounts.find((a) => a.id === checking)?.name}
       </h3>

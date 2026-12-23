@@ -1,4 +1,12 @@
-import { add, balances, id, minor, revise, validate } from './core.js';
+import {
+  add,
+  balances,
+  id,
+  minor,
+  revise,
+  validate,
+  validDate,
+} from './core.js';
 export const accountTypes = [
   'Дебетовая карта',
   'Наличные',
@@ -131,7 +139,7 @@ export function reconciliationStatus(s, r) {
 export function reconcile(s, account, date, actual, reason, correct = false) {
   if (
     !s.accounts.some((a) => a.id === account) ||
-    !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+    !validDate(date) ||
     date > today()
   )
     throw Error('Проверьте счёт и дату сверки');
@@ -140,6 +148,8 @@ export function reconcile(s, account, date, actual, reason, correct = false) {
   let next = s,
     adjustment;
   if (delta) {
+    if (s.accounts.find((a) => a.id === account)?.archived)
+      throw Error('Для корректировки восстановите счёт из архива');
     if (!correct)
       throw Error(
         'Остатки не совпадают — найдите причину или внесите корректировку',
@@ -246,12 +256,13 @@ export function accountActions(state, account) {
   return [
     ...(!account.archived
       ? [
-          ['income', 'Пополнить'],
-          ['expense', 'Списать'],
+          ['income', 'Добавить доход'],
+          ['expense', 'Добавить расход'],
           ['transfer', 'Перевести'],
           ['repayment', 'Погасить долг'],
         ]
       : []),
+    ...(!account.archived ? [['refund', 'Возврат покупки']] : []),
     ['edit', 'Редактировать'],
     ['history', 'Операции'],
     ['check', 'Сверить остаток'],
@@ -265,4 +276,65 @@ export function accountActions(state, account) {
       ? [['delete', 'Удалить']]
       : []),
   ];
+}
+
+export function accountActionReason(state, account, action) {
+  if (
+    action === 'transfer' &&
+    !state.accounts.some((a) => a.id !== account.id && !a.archived)
+  )
+    return 'Добавьте второй активный счёт';
+  if (
+    action === 'repayment' &&
+    !state.debts.some(
+      (d) =>
+        !d.archived &&
+        ((b) => b.principal + b.interest + b.fees > 0)(
+          balances(state).debts[d.id],
+        ),
+    )
+  )
+    return 'Нет активных долгов для погашения';
+  if (
+    action === 'opening' &&
+    !state.operations.some(
+      (o) => o.type === 'opening' && o.account === account.id,
+    )
+  )
+    return 'Начальная операция отсутствует';
+  return '';
+}
+
+export function journalEntry(state, operation, accountId) {
+  const source = state.accounts.find((a) => a.id === operation.account);
+  const target = state.accounts.find((a) => a.id === operation.to);
+  const debt = state.debts.find((d) => d.id === operation.debt);
+  const account = state.accounts.find((a) => a.id === accountId);
+  const native =
+    operation.amount +
+    (operation.type === 'debtOpening'
+      ? (operation.openingInterest || 0) + (operation.openingFees || 0)
+      : 0);
+  const negative =
+    ['expense', 'transfer', 'repayment', 'creditRefund'].includes(
+      operation.type,
+    ) ||
+    (['opening', 'adjustment'].includes(operation.type) &&
+      operation.direction === -1);
+  return {
+    amount: account
+      ? accountMovement(operation, account.id)
+      : native * (negative ? -1 : 1),
+    currency: account?.currency || debt?.currency || source?.currency || 'RUB',
+    rub:
+      account && operation.type === 'repayment'
+        ? operation.cashRub
+        : operation.rub,
+    counterparty:
+      operation.type === 'transfer'
+        ? `${source?.name || 'Счёт'} → ${target?.name || 'Счёт'}`
+        : operation.type === 'repayment'
+          ? `${source?.name || 'Счёт'} → ${debt?.name || 'Долг'}`
+          : debt?.name || source?.name || '',
+  };
 }

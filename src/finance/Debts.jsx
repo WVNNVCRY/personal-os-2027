@@ -1,3 +1,5 @@
+import { RepaymentForm } from './RepaymentForm';
+import { HelpLink } from './FinanceHelp';
 import React, { useEffect, useRef, useState } from 'react';
 import FinanceDialog from '../components/FinanceDialog';
 import Input from '../components/Input';
@@ -9,8 +11,6 @@ import { operationLabels } from './operation-labels';
 import {
   debtTypes,
   debtTotal,
-  debtAt,
-  allocate,
   saveDebt,
   saveOpening,
   confirmObligation,
@@ -18,7 +18,6 @@ import {
   nearestObligation,
   nextDue,
   repay,
-  cashQuote,
   archiveDebt,
   deleteDebt,
   reorderDebts,
@@ -181,249 +180,6 @@ function DebtForm({ state, debt, onSubmit, onBack }) {
         <button className="primary-btn">
           {debt ? 'Сохранить долг' : 'Создать долг'}
         </button>
-        <button type="button" className="secondary-btn" onClick={onBack}>
-          Отмена
-        </button>
-      </div>
-    </form>
-  );
-}
-function RepaymentForm({ state, debt, previous, onSubmit, onBack }) {
-  const without = {
-    ...state,
-    operations: state.operations.filter((o) => o.id !== previous?.id),
-  };
-  const nearest = nearestObligation(without, debt.id),
-    [date, D] = useState(previous?.date || today()),
-    [amount, A] = useState(String((previous?.amount || 0) / 100)),
-    [account, S] = useState(previous?.account || ''),
-    [cash, C] = useState(String((previous?.cash || 0) / 100)),
-    [principal, P] = useState(String((previous?.principal || 0) / 100)),
-    [interest, I] = useState(String((previous?.interest || 0) / 100)),
-    [fees, F] = useState(String((previous?.fees || 0) / 100)),
-    [period, O] = useState(previous?.obligation || nearest?.id || ''),
-    [hint, H] = useState('');
-  const balance = debtAt(without, debt.id, date),
-    source = state.accounts.find((a) => a.id === account);
-  const distribute = (value) => {
-    try {
-      const split = allocate(minor(value), balance);
-      A(value);
-      P(String(split.principal / 100));
-      I(String(split.interest / 100));
-      F(String(split.fees / 100));
-      if (source?.currency === debt.currency) C(value);
-      H('');
-    } catch (e) {
-      H(e.message);
-    }
-  };
-  const preview = (() => {
-    try {
-      const n = minor(amount),
-        c = minor(cash),
-        p = minor(principal),
-        i = minor(interest),
-        f = minor(fees);
-      return (
-        <div className="hint-box">
-          <p>
-            После платежа на выбранную дату: основной долг{' '}
-            {money(balance.principal - p, debt.currency)}, проценты{' '}
-            {money(balance.interest - i, debt.currency)}, комиссии{' '}
-            {money(balance.fees - f, debt.currency)}.
-          </p>
-          {source && (
-            <p>
-              Остаток счёта:{' '}
-              {money(
-                balances({
-                  ...without,
-                  operations: without.operations.filter((o) => o.date <= date),
-                }).accounts[account] - c,
-                source.currency,
-              )}
-              . Спишется: {money(c, source.currency)}.
-            </p>
-          )}
-          {period && (
-            <p>
-              Остаток обязательства:{' '}
-              {money(
-                Math.max(
-                  0,
-                  obligationState(
-                    without,
-                    state.obligations.find((o) => o.id === period),
-                  ).remaining - n,
-                ),
-                debt.currency,
-              )}
-            </p>
-          )}
-        </div>
-      );
-    } catch {
-      return null;
-    }
-  })();
-  return (
-    <form
-      className="panel form-panel"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const title = new FormData(e.currentTarget).get('title');
-        onSubmit({
-          account,
-          date,
-          amount,
-          cash,
-          principal,
-          interest,
-          fees,
-          obligation: period,
-          title,
-        });
-      }}
-    >
-      <h3>{previous ? 'Редактировать погашение' : 'Погасить долг'}</h3>
-      <p>
-        {debt.name} · {debt.currency}. Распределение: комиссии → проценты →
-        основной долг. Новые начисления вносите отдельно.
-      </p>
-      {hint && <p role="status">{hint}</p>}
-      <div className="account-detail-actions">
-        <button
-          type="button"
-          className="secondary-btn"
-          disabled={!nearest}
-          onClick={() => {
-            O(nearest.id);
-            distribute(
-              String(Math.min(nearest.remaining, debtTotal(balance)) / 100),
-            );
-          }}
-        >
-          Оставшийся обязательный платёж
-        </button>
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={() => distribute(String(debtTotal(balance) / 100))}
-        >
-          Погасить весь долг
-        </button>
-        <button
-          type="button"
-          className="secondary-btn"
-          onClick={() => distribute(amount)}
-        >
-          Распределить автоматически
-        </button>
-      </div>
-      <div className="finance-fields">
-        <label className="field">
-          Дата
-          <Input
-            type="date"
-            value={date}
-            required
-            onChange={(e) => D(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          Счёт списания
-          <Select
-            name="account"
-            aria-label="Счёт списания"
-            value={account}
-            onChange={(e) => {
-              S(e.target.value);
-              if (
-                state.accounts.find((a) => a.id === e.target.value)
-                  ?.currency === debt.currency
-              )
-                C(amount);
-            }}
-            required
-          >
-            <option value="">Выберите счёт</option>
-            {state.accounts
-              .filter((a) => !a.archived || a.id === previous?.account)
-              .map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} · {a.currency}
-                </option>
-              ))}
-          </Select>
-        </label>
-        <label className="field">
-          Сумма погашения, {debt.currency}
-          <Input
-            name="amount"
-            value={amount}
-            required
-            onChange={(e) => {
-              A(e.target.value);
-              if (source?.currency === debt.currency) C(e.target.value);
-            }}
-          />
-        </label>
-        {[
-          ['Основной долг', principal, P],
-          ['Проценты', interest, I],
-          ['Комиссии', fees, F],
-          ['Списываемая сумма', cash, C],
-        ].map(([label, value, set]) => (
-          <label className="field" key={label}>
-            {label}
-            <Input
-              required
-              value={value}
-              onChange={(e) => set(e.target.value)}
-            />
-          </label>
-        ))}
-        <label className="field">
-          Обязательство по выписке
-          <Select
-            aria-label="Обязательство по выписке"
-            value={period}
-            onChange={(e) => O(e.target.value)}
-          >
-            <option value="">Без привязки / досрочное погашение</option>
-            {(state.obligations || [])
-              .filter((p) => p.debt === debt.id)
-              .map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.start} — {p.due} · {money(p.amount, debt.currency)}
-                </option>
-              ))}
-          </Select>
-        </label>
-        {field('title', 'Описание', previous?.title || 'Погашение долга')}
-      </div>
-      <button
-        type="button"
-        className="secondary-btn"
-        onClick={() => {
-          try {
-            C(String(cashQuote(state, debt.id, account, minor(amount)) / 100));
-            H('');
-          } catch (e) {
-            H(e.message);
-          }
-        }}
-      >
-        Подставить списание по курсу
-      </button>
-      {preview}
-      <p>
-        Комиссия за банковский перевод — отдельный расход со счёта, она не
-        уменьшает этот долг.
-      </p>
-      <div className="form-actions">
-        <button className="primary-btn">Сохранить погашение</button>
         <button type="button" className="secondary-btn" onClick={onBack}>
           Отмена
         </button>
@@ -1083,6 +839,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
       <div className="panel">
         <div className="panel-head">
           <h3>Долги и кредитки</h3>
+          <HelpLink topic="debts" />
           <button className="primary-btn" onClick={() => go(null, 'create')}>
             Добавить долг
           </button>
@@ -1303,6 +1060,11 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
           viewKey={`${view.id}:${view.screen}:${view.operation?.id || ''}`}
         >
           <fieldset className="debt-dialog-fields" disabled={busy}>
+            {view.screen !== 'repay' && (
+              <HelpLink
+                topic={view.screen === 'history' ? 'history' : 'debts'}
+              />
+            )}
             {error && (
               <p className="hint-box" role="alert">
                 {error}

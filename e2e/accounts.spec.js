@@ -34,6 +34,14 @@ async function action(page, name, label) {
     .getByRole('button', { name: `Действия со счётом ${name}`, exact: true })
     .click();
   await page.getByRole('menuitem', { name: label, exact: true }).click();
+  const confirm = page.getByRole('button', {
+    name: 'Подтвердить архивирование',
+    exact: true,
+  });
+  if (await confirm.isVisible()) {
+    await confirm.click();
+    await close(page);
+  }
 }
 async function details(page, name) {
   await row(page, name)
@@ -142,7 +150,7 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   await open(page);
   await account(page, 'Основная');
   await account(page, 'Вторая', '0');
-  await action(page, 'Основная', 'Списать');
+  await action(page, 'Основная', 'Добавить расход');
   let dialog = page.getByRole('dialog'),
     f = form(page, 'Новая операция');
   await expect(
@@ -404,6 +412,7 @@ test('one dialog navigates between details and every action; menu and keyboard p
 }) => {
   await open(page);
   await account(page, 'Модальная карта');
+  await account(page, 'Второй для перевода', '0');
   const trigger = row(page, 'Модальная карта').getByRole('button', {
     name: 'Открыть счёт Модальная карта',
   });
@@ -414,10 +423,10 @@ test('one dialog navigates between details and every action; menu and keyboard p
     window.accountDialogElement = el;
   });
   for (const [label, type] of [
-    ['Пополнить', 'Доход'],
-    ['Списать', 'Расход'],
+    ['Добавить доход', 'Доход'],
+    ['Добавить расход', 'Расход'],
     ['Перевести', 'Перевод'],
-    ['Погасить долг', 'Погашение'],
+    ['Возврат покупки', 'Возврат на счёт'],
   ]) {
     await dialog.getByRole('button', { name: label, exact: true }).click();
     await expect(page.getByRole('dialog')).toHaveCount(1);
@@ -432,8 +441,7 @@ test('one dialog navigates between details and every action; menu and keyboard p
     ).toHaveText('Модальная карта · RUB');
     await dialog.getByLabel('Сумма', { exact: true }).fill('12.34');
     const combo = dialog.getByRole('combobox', { name: 'Тип', exact: true });
-    await combo.click();
-    await combo.press('Escape');
+    await expect(combo).toBeDisabled();
     await expect(page.getByRole('listbox')).toHaveCount(0);
     await expect(dialog).toBeVisible();
     await dialog.getByRole('button', { name: 'Назад', exact: true }).click();
@@ -490,7 +498,7 @@ for (const theme of ['dark', 'light'])
     await account(page, 'Окно');
     if (theme === 'light')
       await page.getByRole('button', { name: 'Переключить тему' }).click();
-    await action(page, 'Окно', 'Списать');
+    await action(page, 'Окно', 'Добавить расход');
     const dialog = page.getByRole('dialog');
     await dialog.getByLabel('Сумма', { exact: true }).fill('200');
     await dialog.getByRole('button', { name: 'Сохранить операцию' }).click();
@@ -529,7 +537,7 @@ test('failed database write keeps values; double retry saves one operation then 
 }) => {
   await open(page);
   await account(page, 'Проверка записи');
-  await action(page, 'Проверка записи', 'Списать');
+  await action(page, 'Проверка записи', 'Добавить расход');
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Описание').fill('Надёжная запись');
   await dialog.getByLabel('Сумма', { exact: true }).fill('10');
@@ -598,7 +606,7 @@ test('details show five chronological operations, manual FX, private notes and n
     ['2026-01-02', 'Задним числом'],
   ]) {
     await dialog
-      .getByRole('button', { name: 'Пополнить', exact: true })
+      .getByRole('button', { name: 'Добавить доход', exact: true })
       .click();
     await dialog.getByLabel('Описание').fill(title);
     await dialog.getByLabel('Дата', { exact: true }).fill(date);
@@ -659,9 +667,12 @@ test('details archive, restore and delete keep balances and return safely to the
   await account(page, 'Удаляемый', '0');
   const dialog = await details(page, 'Остаётся');
   await dialog.getByRole('button', { name: 'В архив', exact: true }).click();
+  await dialog
+    .getByRole('button', { name: 'Подтвердить архивирование', exact: true })
+    .click();
   await saved(page, 'Статус счёта обновлён');
   await expect(
-    dialog.getByRole('button', { name: 'Списать', exact: true }),
+    dialog.getByRole('button', { name: 'Добавить расход', exact: true }),
   ).toHaveCount(0);
   await expect(summary(page, 'Активы')).toHaveText('100,00 ₽');
   await dialog
@@ -669,7 +680,7 @@ test('details archive, restore and delete keep balances and return safely to the
     .click();
   await saved(page, 'Статус счёта обновлён');
   await expect(
-    dialog.getByRole('button', { name: 'Списать', exact: true }),
+    dialog.getByRole('button', { name: 'Добавить расход', exact: true }),
   ).toBeVisible();
   await close(page);
   await details(page, 'Удаляемый');

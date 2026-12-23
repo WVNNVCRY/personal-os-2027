@@ -1,3 +1,4 @@
+import { HelpLink } from './FinanceHelp';
 import React, { useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import Input from '../components/Input';
@@ -62,6 +63,7 @@ export default function RatesPanel({ state, onChange, status }) {
                 : 'Нет курсов'}
         </span>
       </div>
+      <HelpLink topic="rates">О курсах и пересчёте</HelpLink>
       <p>
         Котировки в рублях за 1 единицу валюты. Базовая валюта аналитики — RUB.
       </p>

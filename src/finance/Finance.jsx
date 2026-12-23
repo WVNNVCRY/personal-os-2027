@@ -1,6 +1,8 @@
+import FinanceHelp, { HelpButton, HelpLink } from './FinanceHelp';
+import RepaymentEditor from './RepaymentForm';
 import Debts from './Debts.jsx';
 import HistoricalValuation from './HistoricalValuation.jsx';
-import { plannedPayments } from './debts.js';
+import { plannedPayments, repay } from './debts.js';
 import FinanceDialog from '../components/FinanceDialog';
 import { useRef } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
@@ -14,6 +16,10 @@ import {
   transferQuote,
   archiveAccount,
   deleteAccount,
+  accountActionReason,
+  accountMovement,
+  journalEntry,
+  today,
 } from './accounts.js';
 import RatesPanel from './RatesPanel';
 import Select from '../components/Select';
@@ -24,11 +30,9 @@ import {
   balances,
   id,
   minor,
-  minimum,
   revise,
   rub,
   currentTotals,
-  valuationAmount,
   safeDifference,
 } from './core';
 import { mutate } from './store';
@@ -38,7 +42,14 @@ const money = (n) =>
   new Intl.NumberFormat('ru-RU', { style: 'currency', currency: 'RUB' }).format(
     n / 100,
   );
-export default function Finance({ state: s, onChange, rateStatus }) {
+export default function Finance(props) {
+  return (
+    <FinanceHelp>
+      <FinanceContent {...props} />
+    </FinanceHelp>
+  );
+}
+function FinanceContent({ state: s, onChange, rateStatus }) {
   const [error, E] = useState(''),
     [edit, Edit] = useState(null),
     [filter, F] = useState(''),
@@ -52,6 +63,8 @@ export default function Finance({ state: s, onChange, rateStatus }) {
   const saving = useRef(false);
   const operationModal = accountWindow?.screen === 'operation';
   const historyModal = accountWindow?.screen === 'history';
+  const lockedQuick = operationModal && !edit;
+  const scopedAccount = historyModal ? accountWindow.id : accountFilter;
   const hidden = !!s?.preferences?.hideAmounts;
   const display = (n) =>
     hidden ? '••••••' : n === null ? 'Нужен курс' : money(n);
@@ -107,12 +120,31 @@ export default function Finance({ state: s, onChange, rateStatus }) {
   const openAccount = async (account, action = 'details', options = {}) => {
     if (saving.current) return;
     E('');
-    if (['income', 'expense', 'transfer', 'repayment'].includes(action)) {
+    const reason = accountActionReason(
+      s,
+      s.accounts.find((a) => a.id === account),
+      action,
+    );
+    if (reason) {
+      E(reason);
+      return;
+    }
+    if (
+      ['income', 'expense', 'transfer', 'repayment', 'refund'].includes(action)
+    ) {
       quick(action, account);
       return;
     }
     if (action === 'history') {
       history(account, options.date || '');
+      return;
+    }
+    if (
+      action === 'archive' &&
+      !s.accounts.find((a) => a.id === account)?.archived &&
+      b.accounts[account] !== 0
+    ) {
+      SetAccountWindow({ id: account, screen: 'archive', notice: '' });
       return;
     }
     if (action === 'archive') {
@@ -167,20 +199,75 @@ export default function Finance({ state: s, onChange, rateStatus }) {
   const field = (name, title, type = 'text', value) => (
     <label className="field" key={name}>
       {title}
-      <Input name={name} type={type} defaultValue={value} required />
+      <Input
+        name={name}
+        type={type}
+        defaultValue={value}
+        max={
+          type === 'date'
+            ? value && value > today()
+              ? value
+              : today()
+            : undefined
+        }
+        required
+      />
     </label>
   );
   const { assets, liabilities, net } = currentTotals(s);
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() + 30);
   const planned = plannedPayments(s, cutoff.toLocaleDateString('en-CA'));
-  const operationForm = (
+  const repaymentForm = (
+    <fieldset className="debt-dialog-fields" disabled={busy}>
+      {!lockedQuick && (
+        <label className="field">
+          Тип
+          <Select
+            aria-label="Тип"
+            value="repayment"
+            onChange={(e) => OperationType(e.target.value)}
+          >
+            {Object.entries(labels)
+              .filter(([k]) => k !== 'adjustment')
+              .map(([k, label]) => (
+                <option key={k} value={k}>
+                  {label}
+                </option>
+              ))}
+          </Select>
+        </label>
+      )}
+      <RepaymentEditor
+        key={edit?.id || draft?.key || 'new'}
+        state={s}
+        previous={edit}
+        accountId={lockedQuick ? accountWindow.id : undefined}
+        onBack={() => backToDetails()}
+        onSubmit={async (debt, fields) => {
+          if (await apply((x) => repay(x, debt, fields, edit?.id))) {
+            if (operationModal) backToDetails('Операция сохранена');
+            else {
+              Edit(null);
+              OperationType('expense');
+            }
+          }
+        }}
+      />
+    </fieldset>
+  );
+  const genericOperationForm = (
     <form
       id="operation-form"
       key={edit?.id || draft?.key || 'new'}
       className="panel form-panel"
       onSubmit={submit(
         (x, f) => {
+          if (
+            lockedQuick &&
+            (f.type !== draft?.type || f.account !== accountWindow.id)
+          )
+            throw Error('Действие и счёт закреплены за открытой формой');
           const o = { ...f, amount: minor(f.amount) };
           if (f.direction) o.direction = Number(f.direction);
           if (f.type === 'opening') {
@@ -212,15 +299,6 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             delete o.debt;
           if (f.type !== 'transfer') delete o.to;
           if (f.type === 'transfer') o.received = minor(f.received);
-          if (f.type === 'repayment') {
-            for (const k of ['principal', 'interest', 'fees', 'cash'])
-              o[k] = minor(f[k]);
-            o.cashRub = rub(
-              o.cash,
-              x.accounts.find((a) => a.id === o.account).currency,
-              x,
-            );
-          }
           if (
             !edit &&
             [o.account, o.to]
@@ -245,6 +323,21 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         },
       )}
     >
+      <HelpLink
+        topic={
+          [
+            'debtOpening',
+            'purchase',
+            'creditRefund',
+            'interest',
+            'fees',
+          ].includes(operationType)
+            ? 'debts'
+            : operationType === 'adjustment'
+              ? 'check'
+              : operationType
+        }
+      />
       <h3>{edit ? 'Редактировать операцию' : 'Новая операция'}</h3>
       <p>
         {operationModal
@@ -261,6 +354,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           <Select
             aria-label="Тип"
             name="type"
+            disabled={lockedQuick}
             value={operationType}
             onChange={(e) => OperationType(e.target.value)}
           >
@@ -274,6 +368,9 @@ export default function Finance({ state: s, onChange, rateStatus }) {
                 </option>
               ))}
           </Select>
+          {lockedQuick && (
+            <input type="hidden" name="type" value={operationType} />
+          )}
         </label>
         {field(
           'date',
@@ -308,6 +405,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             <Select
               aria-label="Счёт"
               name="account"
+              disabled={lockedQuick}
               defaultValue={edit?.account || draft?.account || ''}
             >
               <option value="">Не применяется</option>
@@ -322,6 +420,9 @@ export default function Finance({ state: s, onChange, rateStatus }) {
                   </option>
                 ))}
             </Select>
+            {lockedQuick && (
+              <input type="hidden" name="account" value={accountWindow.id} />
+            )}
           </label>
         )}
         {[
@@ -377,7 +478,8 @@ export default function Finance({ state: s, onChange, rateStatus }) {
               {s.accounts
                 .filter(
                   (a) =>
-                    !a.archived || [edit?.account, edit?.to].includes(a.id),
+                    (!a.archived || [edit?.account, edit?.to].includes(a.id)) &&
+                    a.id !== (edit?.account || draft?.account || ''),
                 )
                 .map((a) => (
                   <option key={a.id} value={a.id}>
@@ -400,41 +502,13 @@ export default function Finance({ state: s, onChange, rateStatus }) {
             </Select>
           </label>
         )}
-        {operationType === 'repayment' && (
-          <label className="field">
-            Обязательство по выписке
-            <Select
-              name="obligation"
-              aria-label="Обязательство по выписке"
-              defaultValue={edit?.obligation || ''}
-            >
-              <option value="">Без привязки / досрочное</option>
-              {(s.obligations || []).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {s.debts.find((d) => d.id === p.debt)?.name} · {p.start} —{' '}
-                  {p.due}
-                </option>
-              ))}
-            </Select>
-          </label>
-        )}
-        {['received', 'principal', 'interest', 'fees', 'cash'].map(
-          (k, i) =>
-            ((k === 'received' && operationType === 'transfer') ||
-              (k !== 'received' && operationType === 'repayment')) &&
-            field(
-              k,
-              [
-                'Получено при переводе',
-                'Основной долг',
-                'Проценты в платеже',
-                'Комиссии в платеже',
-                'Списано со счёта',
-              ][i],
-              'text',
-              String((edit?.[k] || 0) / 100),
-            ),
-        )}
+        {operationType === 'transfer' &&
+          field(
+            'received',
+            'Получено при переводе',
+            'text',
+            String((edit?.received || 0) / 100),
+          )}
       </div>
       {operationType === 'transfer' && (
         <p>
@@ -482,9 +556,12 @@ export default function Finance({ state: s, onChange, rateStatus }) {
       </div>
     </form>
   );
+  const operationForm =
+    operationType === 'repayment' ? repaymentForm : genericOperationForm;
   const journal = (
     <div className="panel table-panel" id="finance-journal">
       <h3>Единый журнал</h3>
+      <HelpLink topic="history" />
       <Select
         aria-label="Счёт в журнале"
         value={historyModal ? accountWindow.id : accountFilter}
@@ -525,13 +602,11 @@ export default function Finance({ state: s, onChange, rateStatus }) {
         </thead>
         <tbody>
           {[...s.operations]
-            .reverse()
+            .sort((a, b) => b.date.localeCompare(a.date) || b.order - a.order)
             .filter(
               (o) =>
                 !(historyModal ? accountWindow.id : accountFilter) ||
-                o.account ===
-                  (historyModal ? accountWindow.id : accountFilter) ||
-                o.to === (historyModal ? accountWindow.id : accountFilter),
+                accountMovement(o, scopedAccount) !== null,
             )
             .filter((o) => !historyDate || o.date <= historyDate)
             .filter((o) => (o.title + ' ' + o.date).includes(filter))
@@ -543,10 +618,18 @@ export default function Finance({ state: s, onChange, rateStatus }) {
                 <td>
                   {hidden
                     ? '••••••'
-                    : `${['opening', 'adjustment'].includes(o.type) && o.direction === -1 ? '−' : ''}${(valuationAmount(o) / 100).toFixed(2)}`}
+                    : (() => {
+                        const entry = journalEntry(s, o, scopedAccount);
+                        return `${entry.amount < 0 ? '−' : entry.amount > 0 ? '+' : ''}${new Intl.NumberFormat('ru-RU', { style: 'currency', currency: entry.currency }).format(Math.abs(entry.amount) / 100)}`;
+                      })()}
+                  <small className="journal-counterparty">
+                    {journalEntry(s, o, scopedAccount).counterparty}
+                  </small>
                 </td>
                 <td>
-                  {o.rub === null ? 'Нужен исторический курс' : display(o.rub)}
+                  {journalEntry(s, o, scopedAccount).rub === null
+                    ? 'Нужен исторический курс'
+                    : display(journalEntry(s, o, scopedAccount).rub)}
                 </td>
                 <td>
                   <button
@@ -594,6 +677,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
           <h1>Финансы 2.0</h1>
           <p>RUB · локальная база · журнал как источник истины</p>
         </div>
+        <HelpButton />
       </div>
       <button
         className="secondary-btn privacy-toggle"
@@ -683,7 +767,7 @@ export default function Finance({ state: s, onChange, rateStatus }) {
       {!historyModal && journal}
       {accountWindow && (
         <FinanceDialog
-          title={`${accountWindow.screen === 'details' ? 'Счёт' : accountWindow.screen === 'operation' ? (edit ? 'Изменить операцию' : labels[operationType]) : { edit: 'Редактировать счёт', opening: 'Начальный остаток', check: 'Сверка остатка', history: 'Операции' }[accountWindow.screen]} · ${s.accounts.find((a) => a.id === accountWindow.id)?.name || 'Счёт'}`}
+          title={`${accountWindow.screen === 'details' ? 'Счёт' : accountWindow.screen === 'operation' ? (edit ? 'Изменить операцию' : labels[operationType]) : { edit: 'Редактировать счёт', opening: 'Начальный остаток', check: 'Сверка остатка', history: 'Операции', archive: 'Архивирование' }[accountWindow.screen]} · ${s.accounts.find((a) => a.id === accountWindow.id)?.name || 'Счёт'}`}
           busy={busy}
           onClose={closeAccount}
           onBack={
@@ -714,6 +798,35 @@ export default function Finance({ state: s, onChange, rateStatus }) {
                 openAccount(accountWindow.id, action, options)
               }
             />
+          ) : accountWindow.screen === 'archive' ? (
+            <div className="panel form-panel">
+              <p>
+                Убрать счёт в архив? Его остаток{' '}
+                {hidden
+                  ? '••••••'
+                  : new Intl.NumberFormat('ru-RU', {
+                      style: 'currency',
+                      currency: s.accounts.find(
+                        (a) => a.id === accountWindow.id,
+                      ).currency,
+                    }).format(b.accounts[accountWindow.id] / 100)}{' '}
+                останется в активах и общей аналитике. История сохранится.
+              </p>
+              <HelpLink topic="archive" />
+              <button
+                className="primary-btn"
+                disabled={busy}
+                onClick={async () => {
+                  if (await apply((x) => archiveAccount(x, accountWindow.id)))
+                    backToDetails('Статус счёта обновлён');
+                }}
+              >
+                Подтвердить архивирование
+              </button>
+              <button className="secondary-btn" onClick={() => backToDetails()}>
+                Отмена
+              </button>
+            </div>
           ) : operationModal ? (
             operationForm
           ) : historyModal ? (

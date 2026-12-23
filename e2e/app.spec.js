@@ -51,6 +51,30 @@ async function operation(
       repayment: 'Погашение',
     }[type],
   );
+  if (type === 'repayment') {
+    const editor = page.locator('.repayment-editor');
+    await choose(
+      page,
+      editor.getByRole('combobox', { name: 'Долг', exact: true }),
+      `${debtName} · RUB`,
+    );
+    const repayment = editor.locator('form');
+    await choose(
+      page,
+      repayment.getByRole('combobox', { name: 'Счёт списания' }),
+      `${accountName} · RUB`,
+    );
+    await repayment.getByLabel('Описание').fill(title);
+    await repayment
+      .getByLabel('Сумма погашения, RUB', { exact: true })
+      .fill(amount);
+    for (const [name, value] of Object.entries(components))
+      await repayment.locator(`[name="${name}"]`).fill(value);
+    await repayment
+      .getByRole('button', { name: 'Сохранить погашение' })
+      .click();
+    return;
+  }
   await f.getByLabel('Описание').fill(title);
   await f.getByLabel('Сумма', { exact: true }).fill(amount);
   if (accountName)

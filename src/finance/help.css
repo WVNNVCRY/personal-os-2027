@@ -1,0 +1,88 @@
+.finance-help-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.finance-help-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  margin: 4px 0 14px;
+}
+.finance-guide {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 24px;
+}
+.finance-guide nav {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-self: start;
+}
+.finance-guide nav button {
+  text-align: left;
+  padding: 10px;
+  line-height: 1.5;
+  border-radius: 8px;
+}
+.finance-guide nav [aria-current='page'] {
+  background: var(--green-bg);
+  color: var(--green);
+}
+.finance-guide h3 {
+  margin: 0 0 18px;
+}
+.finance-guide details {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+}
+.finance-guide summary {
+  cursor: pointer;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.finance-guide p {
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.finance-guide button:focus-visible,
+.finance-guide summary:focus-visible,
+.finance-help-icon:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 3px;
+}
+.account-action-unavailable {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  display: block;
+}
+.account-detail-action {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.repayment-editor > .field {
+  margin-bottom: 18px;
+}
+@media (max-width: 650px) {
+  .finance-guide {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .finance-guide nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.journal-counterparty {
+  display: block;
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
