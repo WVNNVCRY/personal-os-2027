@@ -434,6 +434,11 @@ export function revise(state, operationId, changes) {
       state.accounts.find((a) => a.id === operation[key])?.archived
     )
       throw Error('Выберите активный счёт');
+  if (
+    operation.debt !== previous.debt &&
+    state.debts.find((d) => d.id === operation.debt)?.archived
+  )
+    throw Error('Выберите активный долг');
   if (operation.type !== previous.type) {
     if (operation.type !== 'transfer') {
       delete operation.to;

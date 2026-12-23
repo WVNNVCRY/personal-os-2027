@@ -1,5 +1,6 @@
 import { RepaymentForm } from './RepaymentForm';
 import { HelpLink } from './FinanceHelp';
+import { debtHelpTopics } from './guide';
 import React, { useEffect, useRef, useState } from 'react';
 import FinanceDialog from '../components/FinanceDialog';
 import Input from '../components/Input';
@@ -10,6 +11,13 @@ import { today, colors, icons } from './accounts';
 import { operationLabels } from './operation-labels';
 import {
   debtTypes,
+  debtActions,
+  debtActionReason,
+  debtMovement,
+  saveDebtOperation,
+  openingPreview,
+  deleteObligation,
+  deleteDebtOperation,
   debtTotal,
   saveDebt,
   saveOpening,
@@ -31,7 +39,19 @@ const money = (n, c = 'RUB') =>
 const field = (name, label, value = '', type = 'text', required = true) => (
   <label className="field" key={name}>
     {label}
-    <Input name={name} defaultValue={value} type={type} required={required} />
+    <Input
+      name={name}
+      defaultValue={value}
+      type={type}
+      required={required}
+      max={
+        name === 'date'
+          ? value && value > today()
+            ? value
+            : today()
+          : undefined
+      }
+    />
   </label>
 );
 const pick = (name, label, value, options) => (
@@ -196,7 +216,9 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
     [status, S] = useState('active'),
     [sort, Sort] = useState('custom'),
     [drag, Drag] = useState(null),
-    [menu, M] = useState(null);
+    [menu, M] = useState(null),
+    [preview, Preview] = useState(null),
+    [previewError, PreviewError] = useState('');
   const saving = useRef(false),
     section = useRef(null),
     opener = useRef(null),
@@ -205,7 +227,9 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
   const [menuAbove, MenuAbove] = useState(false);
   useEffect(() => {
     if (!menu) return;
-    menuRef.current?.querySelector('button')?.focus({ preventScroll: true });
+    menuRef.current
+      ?.querySelector('button:not(:disabled)')
+      ?.focus({ preventScroll: true });
     const outside = (e) => {
       if (
         !menuRef.current?.contains(e.target) &&
@@ -259,7 +283,12 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
   };
   const back = () => {
     E('');
-    V((v) => ({ ...v, screen: 'details', operation: undefined, notice: '' }));
+    V((v) => ({
+      ...v,
+      screen: v.screen === 'deleteOperation' ? 'history' : 'details',
+      operation: undefined,
+      notice: '',
+    }));
   };
   const go = (id, screen = 'details', operation) => {
     if (!view && id)
@@ -272,6 +301,8 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
     if (!view && !id) opener.current = null;
     M(null);
     E('');
+    Preview(null);
+    PreviewError('');
     V({ id, screen, operation, notice: '' });
   };
   const hidden = !!s.preferences?.hideAmounts,
@@ -306,39 +337,24 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
         return 0;
       }
     });
-  const actions = (d) => [
-    ...(!d.archived
-      ? [
-          ['repay', 'Погасить'],
-          ...(d.type === 'card'
-            ? [
-                ['purchase', 'Покупка'],
-                ['creditRefund', 'Возврат'],
-              ]
-            : []),
-          ['interest', 'Начислить проценты'],
-          ['fees', 'Начислить комиссию'],
-          ['statement', 'Подтвердить платёж по выписке'],
-        ]
-      : []),
-    ['history', 'История'],
-    ['edit', 'Редактировать'],
-    ['opening', 'Исправить начальный остаток'],
-    ['archive', d.archived ? 'Восстановить' : 'В архив'],
-    ...(!s.operations.some(
-      (o) =>
-        o.debt === d.id &&
-        (o.type !== 'debtOpening' ||
-          o.amount ||
-          o.openingInterest ||
-          o.openingFees),
-    ) && !(s.obligations || []).some((p) => p.debt === d.id)
-      ? [['delete', 'Удалить']]
-      : []),
-  ];
+  const actions = (d) => debtActions(s, d);
+  const reason = (d, key) => debtActionReason(s, d, key);
   const action = async (d, key) => {
     menuButton.current?.focus({ preventScroll: true });
     M(null);
+    const unavailable = reason(d, key);
+    if (unavailable) {
+      E(unavailable);
+      return;
+    }
+    if (
+      key === 'archive' &&
+      !d.archived &&
+      (debtTotal(b.debts[d.id]) > 0 || nearestObligation(s, d.id))
+    ) {
+      go(d.id, 'archive');
+      return;
+    }
     if (key === 'archive') {
       await run(
         (x) => archiveDebt(x, d.id),
@@ -347,10 +363,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
       return;
     }
     if (key === 'delete') {
-      if (window.confirm('Удалить неиспользованный долг?')) {
-        const next = await run((x) => deleteDebt(x, d.id));
-        if (next) close();
-      }
+      go(d.id, 'delete');
       return;
     }
     go(d.id, key);
@@ -404,25 +417,33 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
             <div className="account-detail-actions">
               <button
                 className="primary-btn"
-                onClick={() => go(debt.id, 'repay')}
+                disabled={busy || !!reason(debt, 'repay')}
+                title={reason(debt, 'repay')}
+                onClick={() => action(debt, 'repay')}
               >
                 Погасить
               </button>
               {debt.type === 'card' && (
                 <button
                   className="secondary-btn"
-                  onClick={() => go(debt.id, 'purchase')}
+                  disabled={busy || !!reason(debt, 'purchase')}
+                  onClick={() => action(debt, 'purchase')}
                 >
-                  Покупка
+                  Покупка по кредитке
                 </button>
               )}
               <button
                 className="secondary-btn"
-                onClick={() => go(debt.id, 'statement')}
+                onClick={() => action(debt, 'statement')}
               >
                 Подтвердить платёж
               </button>
             </div>
+          )}
+          {!debt.archived && reason(debt, 'repay') && (
+            <small className="account-action-unavailable">
+              {reason(debt, 'repay')}
+            </small>
           )}
         </div>
         <section className="account-details-secondary">
@@ -466,11 +487,19 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
               <div>
                 <dt>Лимит и расчётно доступно</dt>
                 <dd>
-                  {show(debt.limit || 0, debt.currency)} /{' '}
-                  {show(Math.max(0, (debt.limit || 0) - total), debt.currency)}
-                  {debt.limit && total > debt.limit ? (
-                    <p>Превышение: {show(total - debt.limit, debt.currency)}</p>
-                  ) : null}
+                  {debt.limit ? (
+                    <>
+                      {show(debt.limit, debt.currency)} /{' '}
+                      {show(Math.max(0, debt.limit - total), debt.currency)}
+                      {total > debt.limit && (
+                        <p>
+                          Превышение: {show(total - debt.limit, debt.currency)}
+                        </p>
+                      )}
+                    </>
+                  ) : (
+                    'Лимит не указан'
+                  )}
                 </dd>
               </div>
             )}
@@ -498,7 +527,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
         </div>
         <ul className="account-recent-list">
           {s.operations
-            .filter((o) => o.debt === debt.id)
+            .filter((o) => o.debt === debt.id && debtMovement(o) !== null)
             .sort((a, b) => b.date.localeCompare(a.date) || b.order - a.order)
             .slice(0, 5)
             .map((o) => (
@@ -522,7 +551,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                 <strong>
                   {hidden
                     ? '••••••'
-                    : `${['repayment', 'creditRefund'].includes(o.type) ? '−' : '+'}${money(o.amount + (o.openingInterest || 0) + (o.openingFees || 0), debt.currency)}`}
+                    : `${debtMovement(o) < 0 ? '−' : debtMovement(o) > 0 ? '+' : ''}${money(Math.abs(debtMovement(o)), debt.currency)}`}
                 </strong>
               </li>
             ))}
@@ -554,23 +583,22 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                 >
                   Изменить период
                 </button>
-                {!s.operations.some((o) => o.obligation === p.id) && (
-                  <button
-                    className="text-btn"
-                    onClick={() =>
-                      run(
-                        (x) => ({
-                          ...x,
-                          obligations: x.obligations.filter(
-                            (item) => item.id !== p.id,
-                          ),
-                        }),
-                        'Период удалён',
-                      )
-                    }
-                  >
-                    Удалить период
-                  </button>
+                <button
+                  className="text-btn"
+                  disabled={s.operations.some((o) => o.obligation === p.id)}
+                  title={
+                    s.operations.some((o) => o.obligation === p.id)
+                      ? 'Сначала исправьте привязку погашений'
+                      : ''
+                  }
+                  onClick={() => go(debt.id, 'deletePeriod', p)}
+                >
+                  Удалить период
+                </button>
+                {s.operations.some((o) => o.obligation === p.id) && (
+                  <small className="account-action-unavailable">
+                    Есть погашения — сначала исправьте их привязку
+                  </small>
                 )}
               </div>
             );
@@ -583,12 +611,22 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
             <button
               key={key}
               className="text-btn"
+              disabled={busy || !!reason(debt, key)}
+              title={reason(debt, key)}
               onClick={() => action(debt, key)}
             >
               {label}
             </button>
           ))}
       </div>
+      {!debt.archived &&
+        reason(debt, 'creditRefund') &&
+        debt.type === 'card' && (
+          <small className="account-action-unavailable">
+            {reason(debt, 'creditRefund')}. Положительный остаток кредитки пока
+            не поддерживается.
+          </small>
+        )}
     </div>
   );
   let content;
@@ -614,6 +652,66 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
         }}
       />
     );
+  else if (
+    debt &&
+    ['archive', 'delete', 'deletePeriod', 'deleteOperation'].includes(
+      view.screen,
+    )
+  )
+    content = (
+      <div className="panel form-panel">
+        <p>
+          {view.screen === 'archive'
+            ? `Убрать долг в архив? Задолженность ${show(total, debt.currency)} и оставшиеся обязательства по выпискам сохранятся в аналитике. Архив не означает погашение.`
+            : view.screen === 'delete'
+              ? 'Удалить неиспользованный долг? Счета и их остатки не изменятся.'
+              : view.screen === 'deletePeriod'
+                ? `Удалить период ${view.operation.start} — ${view.operation.due}? Он исчезнет из плановых обязательств, но фактические операции не изменятся.`
+                : `Удалить операцию «${view.operation.title || operationLabels[view.operation.type]}» от ${view.operation.date}? Остатки, расходы, денежный поток и связанные обязательства будут пересчитаны. Если нарушится история, удаление будет отклонено.`}
+        </p>
+        <button
+          className="primary-btn"
+          onClick={async () => {
+            const next = await run((x) =>
+              view.screen === 'archive'
+                ? archiveDebt(x, debt.id)
+                : view.screen === 'delete'
+                  ? deleteDebt(x, debt.id)
+                  : view.screen === 'deletePeriod'
+                    ? deleteObligation(x, debt.id, view.operation.id)
+                    : deleteDebtOperation(x, debt.id, view.operation.id),
+            );
+            if (next) {
+              if (view.screen === 'delete') close();
+              else
+                V((v) => ({
+                  ...v,
+                  screen:
+                    view.screen === 'deleteOperation' ? 'history' : 'details',
+                  operation: undefined,
+                  notice:
+                    view.screen === 'archive'
+                      ? 'Статус долга обновлён'
+                      : view.screen === 'deletePeriod'
+                        ? 'Период удалён'
+                        : 'Операция удалена',
+                }));
+            }
+          }}
+        >
+          {view.screen === 'archive'
+            ? 'Подтвердить архивирование долга'
+            : view.screen === 'delete'
+              ? 'Удалить долг'
+              : view.screen === 'deletePeriod'
+                ? 'Подтвердить удаление периода'
+                : 'Подтвердить удаление операции'}
+        </button>
+        <button className="secondary-btn" onClick={back}>
+          Отмена
+        </button>
+      </div>
+    );
   else if (debt && view.screen === 'repay')
     content = (
       <RepaymentForm
@@ -621,6 +719,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
         state={s}
         debt={debt}
         previous={view.operation}
+        helpTopic="debt-repay"
         onBack={back}
         onSubmit={(fields) =>
           run(
@@ -683,6 +782,21 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
       <form
         key={op?.id}
         className="panel form-panel"
+        onChange={(e) => {
+          try {
+            Preview(
+              openingPreview(
+                s,
+                debt.id,
+                Object.fromEntries(new FormData(e.currentTarget)),
+              ),
+            );
+            PreviewError('');
+          } catch (error) {
+            Preview(null);
+            PreviewError(error.message);
+          }
+        }}
         onSubmit={(e) => {
           e.preventDefault();
           const f = Object.fromEntries(new FormData(e.currentTarget));
@@ -711,6 +825,17 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
           )}
           {field('date', 'Дата остатка', op?.date || today(), 'date')}
         </div>
+        {preview && (
+          <p className="hint-box">
+            Предварительный текущий долг:{' '}
+            {show(debtTotal(preview), debt.currency)} · основной{' '}
+            {show(preview.principal, debt.currency)}, проценты{' '}
+            {show(preview.interest, debt.currency)}, комиссии{' '}
+            {show(preview.fees, debt.currency)}. Полная хронология проверяется
+            при сохранении.
+          </p>
+        )}
+        {previewError && <p className="hint-box">{previewError}</p>}
         <button className="primary-btn">Исправить начальный долг</button>
       </form>
     );
@@ -724,13 +849,14 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
               <th>Дата</th>
               <th>Описание</th>
               <th>Тип</th>
-              <th>Сумма</th>
+              <th>Изменение долга</th>
+              <th>RUB на дату записи</th>
               <th>Действия</th>
             </tr>
           </thead>
           <tbody>
             {s.operations
-              .filter((o) => o.debt === debt.id)
+              .filter((o) => o.debt === debt.id && debtMovement(o) !== null)
               .sort((a, b) => b.date.localeCompare(a.date) || b.order - a.order)
               .map((o) => (
                 <tr key={o.id}>
@@ -738,12 +864,37 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                   <td>{o.title}</td>
                   <td>{operationLabels[o.type]}</td>
                   <td>
-                    {show(
-                      o.amount +
-                        (o.openingInterest || 0) +
-                        (o.openingFees || 0),
-                      debt.currency,
+                    {hidden
+                      ? '••••••'
+                      : `${debtMovement(o) < 0 ? '−' : debtMovement(o) > 0 ? '+' : ''}${money(Math.abs(debtMovement(o)), debt.currency)}`}
+                    {o.type === 'repayment' && (
+                      <small className="journal-counterparty">
+                        Основной {show(o.principal, debt.currency)} · проценты{' '}
+                        {show(o.interest, debt.currency)} · комиссии{' '}
+                        {show(o.fees, debt.currency)}
+                        <br />
+                        {s.accounts.find((a) => a.id === o.account)?.name} ·
+                        списано{' '}
+                        {show(
+                          o.cash,
+                          s.accounts.find((a) => a.id === o.account)?.currency,
+                        )}
+                        <br />
+                        Денежный поток:{' '}
+                        {o.cashRub === null
+                          ? 'Нужен исторический курс'
+                          : show(-o.cashRub, 'RUB')}
+                        <br />
+                        {o.obligation
+                          ? `Выписка: ${(s.obligations || []).find((p) => p.id === o.obligation)?.due || 'Период'}`
+                          : 'Без привязки к выписке'}
+                      </small>
                     )}
+                  </td>
+                  <td>
+                    {o.rub === null
+                      ? 'Нужен исторический курс'
+                      : show(o.rub, 'RUB')}
                   </td>
                   <td>
                     <button
@@ -764,14 +915,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                     </button>
                     <button
                       className="text-btn"
-                      onClick={() =>
-                        run((x) => ({
-                          ...x,
-                          operations: x.operations.filter(
-                            (item) => item.id !== o.id,
-                          ),
-                        }))
-                      }
+                      onClick={() => go(debt.id, 'deleteOperation', o)}
                     >
                       Удалить
                     </button>
@@ -793,19 +937,16 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
         onSubmit={(e) => {
           e.preventDefault();
           const f = Object.fromEntries(new FormData(e.currentTarget));
-          run((x) => {
-            if (debt.archived && !view.operation) throw Error('Долг в архиве');
-            const op = {
-              type: view.screen,
-              debt: debt.id,
-              date: f.date,
-              title: f.title,
-              amount: minor(f.amount),
-            };
-            return view.operation
-              ? revise(x, view.operation.id, op)
-              : add(x, op);
-          }, 'Операция сохранена');
+          run(
+            (x) =>
+              saveDebtOperation(
+                x,
+                debt.id,
+                { ...f, type: view.screen },
+                view.operation?.id,
+              ),
+            'Операция сохранена',
+          );
         }}
       >
         <h3>{operationLabels[view.screen]}</h3>
@@ -962,6 +1103,12 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                       <br />
                       {p.status}
                     </>
+                  ) : !total ? (
+                    d.type === 'card' ? (
+                      'Нет задолженности'
+                    ) : (
+                      'Погашен'
+                    )
                   ) : d.minimumMode && d.minimumMode !== 'none' ? (
                     'Платёж не подтверждён'
                   ) : (
@@ -1030,9 +1177,16 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                       <button
                         role="menuitem"
                         key={key}
+                        disabled={busy || !!reason(d, key)}
+                        title={reason(d, key)}
                         onClick={() => action(d, key)}
                       >
                         {label}
+                        {reason(d, key) && (
+                          <small className="account-action-unavailable">
+                            {reason(d, key)}
+                          </small>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -1062,7 +1216,11 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
           <fieldset className="debt-dialog-fields" disabled={busy}>
             {view.screen !== 'repay' && (
               <HelpLink
-                topic={view.screen === 'history' ? 'history' : 'debts'}
+                topic={
+                  view.screen === 'statement' && view.operation
+                    ? 'debt-period-edit'
+                    : debtHelpTopics[view.screen] || 'debts'
+                }
               />
             )}
             {error && (

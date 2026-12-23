@@ -1956,11 +1956,22 @@ footer span {
 }
 .debt-period {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
   padding: 12px 0;
   border-bottom: 1px solid var(--line);
+}
+.debt-period > span {
+  flex: 1 1 260px;
+  overflow-wrap: anywhere;
+}
+.debt-period > button {
+  flex-shrink: 0;
+}
+.debt-period > .account-action-unavailable {
+  flex-basis: 100%;
 }
 @media (max-width: 900px) {
   .debt-row-open {

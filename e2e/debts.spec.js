@@ -107,6 +107,9 @@ test('statement, fees-first repayment, forecasts and deletion recalculate withou
     has: page.getByRole('cell', { name: 'Погашение долга', exact: true }),
   });
   await row.getByRole('button', { name: 'Удалить' }).click();
+  await dialog
+    .getByRole('button', { name: 'Подтвердить удаление операции', exact: true })
+    .click();
   await expect(stat(page, 'Долги')).toHaveText('1 025,00 ₽');
   await expect(stat(page, 'Обязательства до 30 дней')).toHaveText('125,00 ₽');
   await close(page);
@@ -152,6 +155,12 @@ for (const theme of ['dark', 'light'])
     mkdirSync('.artifacts', { recursive: true });
     await page.screenshot({ path: `.artifacts/debt-details-${theme}.png` });
     await dialog.getByRole('button', { name: 'В архив', exact: true }).click();
+    await dialog
+      .getByRole('button', {
+        name: 'Подтвердить архивирование долга',
+        exact: true,
+      })
+      .click();
     await expect(
       dialog.getByRole('button', { name: 'Погасить', exact: true }),
     ).toHaveCount(0);
@@ -265,8 +274,8 @@ test('partial statement survives purchases, refunds, repayment edits and offline
   await expect(d.getByRole('status')).toContainText(
     'Обязательство подтверждено',
   );
-  await accrual(page, 'Покупка', '100');
-  await accrual(page, 'Возврат', '20');
+  await accrual(page, 'Покупка по кредитке', '100');
+  await accrual(page, 'Возврат на кредитку', '20');
   await expect(stat(page, 'Обязательства до 30 дней')).toHaveText('125,00 ₽');
   await d.getByRole('button', { name: 'Погасить', exact: true }).click();
   await choose(

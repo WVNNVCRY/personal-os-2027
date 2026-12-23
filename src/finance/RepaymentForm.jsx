@@ -27,6 +27,7 @@ export function RepaymentForm({
   debt,
   previous,
   accountId,
+  helpTopic = 'repayment',
   onSubmit,
   onBack,
 }) {
@@ -133,7 +134,7 @@ export function RepaymentForm({
         {debt.name} · {debt.currency}. Распределение: комиссии → проценты →
         основной долг. Новые начисления вносите отдельно.
       </p>
-      <HelpLink topic="repayment" />
+      <HelpLink topic={helpTopic} />
       {hint && <p role="status">{hint}</p>}
       <div className="account-detail-actions">
         <button

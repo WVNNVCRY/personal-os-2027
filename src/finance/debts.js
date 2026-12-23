@@ -135,16 +135,15 @@ export function saveOpening(state, debt, fields) {
   });
 }
 export function confirmObligation(state, debt, fields, periodId) {
-  if (!state.debts.some((d) => d.id === debt)) throw Error('Долг не найден');
+  const selectedDebt = state.debts.find((d) => d.id === debt);
+  if (!selectedDebt) throw Error('Долг не найден');
+  if (selectedDebt.archived && !periodId)
+    throw Error('Для новой выписки восстановите долг из архива');
   const amount = minor(fields.amount);
   if (amount < 0) throw Error('Сумма не может быть отрицательной');
   if (
     (state.obligations || []).some(
-      (p) =>
-        p.debt === debt &&
-        p.start === fields.start &&
-        p.due === fields.due &&
-        p.id !== periodId,
+      (p) => p.debt === debt && p.start === fields.start && p.id !== periodId,
     )
   )
     throw Error('Этот период уже подтверждён');
@@ -328,4 +327,182 @@ export function plannedPayments(state, through) {
     }
   }
   return { total, unvalued };
+}
+
+export function debtActions(state, debt) {
+  const unused =
+    !state.operations.some(
+      (o) =>
+        o.debt === debt.id &&
+        (o.type !== 'debtOpening' ||
+          o.amount ||
+          o.openingInterest ||
+          o.openingFees),
+    ) && !(state.obligations || []).some((p) => p.debt === debt.id);
+  return [
+    ...(!debt.archived
+      ? [
+          ['repay', 'Погасить'],
+          ...(debt.type === 'card'
+            ? [
+                ['purchase', 'Покупка по кредитке'],
+                ['creditRefund', 'Возврат на кредитку'],
+              ]
+            : []),
+          ['interest', 'Начислить проценты'],
+          ['fees', 'Начислить комиссию'],
+          ['statement', 'Подтвердить платёж по выписке'],
+        ]
+      : []),
+    ['history', 'История'],
+    ['edit', 'Редактировать'],
+    ['opening', 'Исправить начальный остаток'],
+    ['archive', debt.archived ? 'Восстановить' : 'В архив'],
+    ...(unused ? [['delete', 'Удалить']] : []),
+  ];
+}
+export function debtActionReason(state, debt, action) {
+  if (!debt) return 'Долг не найден';
+  if (
+    debt.archived &&
+    [
+      'repay',
+      'purchase',
+      'creditRefund',
+      'interest',
+      'fees',
+      'statement',
+    ].includes(action)
+  )
+    return 'Сначала восстановите долг из архива';
+  const balance = balances(state).debts[debt.id];
+  if (['purchase', 'creditRefund'].includes(action) && debt.type !== 'card')
+    return 'Покупки и возвраты доступны только для кредиток';
+  if (action === 'repay' && !debtTotal(balance))
+    return 'Нет задолженности для погашения';
+  if (action === 'repay' && !state.accounts.some((a) => !a.archived))
+    return 'Добавьте активный счёт списания';
+  if (action === 'creditRefund' && !balance.principal)
+    return 'Нет основного долга для возврата';
+  if (
+    action === 'opening' &&
+    !state.operations.some(
+      (o) => o.type === 'debtOpening' && o.debt === debt.id,
+    )
+  )
+    return 'Начальная операция отсутствует';
+  return '';
+}
+export function debtMovement(operation) {
+  if (
+    ![
+      'debtOpening',
+      'purchase',
+      'creditRefund',
+      'interest',
+      'fees',
+      'repayment',
+    ].includes(operation.type)
+  )
+    return null;
+  const value =
+    operation.amount +
+    (operation.type === 'debtOpening'
+      ? (operation.openingInterest || 0) + (operation.openingFees || 0)
+      : 0);
+  return ['repayment', 'creditRefund'].includes(operation.type)
+    ? -value
+    : value;
+}
+export function saveDebtOperation(state, debtId, fields, operationId) {
+  const debt = state.debts.find((d) => d.id === debtId),
+    previous = state.operations.find((o) => o.id === operationId);
+  if (!debt || (operationId && (!previous || previous.debt !== debtId)))
+    throw Error('Операция долга не найдена');
+  if (!['purchase', 'creditRefund', 'interest', 'fees'].includes(fields.type))
+    throw Error('Выберите действие долга');
+  if (!previous && debt.archived)
+    throw Error('Сначала восстановите долг из архива');
+  if (
+    ['purchase', 'creditRefund'].includes(fields.type) &&
+    debt.type !== 'card'
+  )
+    throw Error('Покупки и возвраты доступны только для кредиток');
+  const amount = minor(fields.amount);
+  if (
+    fields.type === 'creditRefund' &&
+    amount >
+      debtAt(
+        {
+          ...state,
+          operations: state.operations.filter((o) => o.id !== operationId),
+        },
+        debtId,
+        fields.date,
+      ).principal
+  )
+    throw Error(
+      'Возврат превышает основной долг на выбранную дату. Положительный остаток кредитки пока не поддерживается.',
+    );
+  const operation = {
+    type: fields.type,
+    debt: debtId,
+    amount,
+    date: fields.date,
+    title: fields.title || 'Операция долга',
+  };
+  return operationId
+    ? revise(state, operationId, operation)
+    : add(state, operation);
+}
+export function openingPreview(state, debtId, fields) {
+  const old = state.operations.find(
+    (o) => o.debt === debtId && o.type === 'debtOpening',
+  );
+  if (!old) throw Error('Начальная операция отсутствует');
+  if (
+    [fields.balance, fields.openingInterest, fields.openingFees].some(
+      (value) => minor(value) < 0,
+    )
+  )
+    throw Error('Начальные компоненты не могут быть отрицательными');
+  const current = balances(state).debts[debtId];
+  const preview = {
+    principal: current.principal - old.amount + minor(fields.balance),
+    interest:
+      current.interest -
+      (old.openingInterest || 0) +
+      minor(fields.openingInterest),
+    fees: current.fees - (old.openingFees || 0) + minor(fields.openingFees),
+  };
+  if (
+    Object.values(preview).some((n) => n < 0 || !Number.isSafeInteger(n)) ||
+    !Number.isSafeInteger(debtTotal(preview))
+  )
+    throw Error(
+      'Изменение не согласуется с текущими остатками. Проверьте уже внесённые погашения.',
+    );
+  return preview;
+}
+export function deleteObligation(state, debtId, periodId) {
+  if (
+    !(state.obligations || []).some(
+      (p) => p.id === periodId && p.debt === debtId,
+    )
+  )
+    throw Error('Период не найден');
+  if (state.operations.some((o) => o.obligation === periodId))
+    throw Error('У периода есть погашения. Сначала исправьте их привязку.');
+  return validate({
+    ...state,
+    obligations: state.obligations.filter((p) => p.id !== periodId),
+  });
+}
+export function deleteDebtOperation(state, debtId, operationId) {
+  if (!state.operations.some((o) => o.id === operationId && o.debt === debtId))
+    throw Error('Операция долга не найдена');
+  return validate({
+    ...state,
+    operations: state.operations.filter((o) => o.id !== operationId),
+  });
 }
