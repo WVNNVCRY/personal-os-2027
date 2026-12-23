@@ -2,9 +2,9 @@
 :root {
   --control-height: 42px;
   --control-radius: 9px;
-  --control-bg: #151f19;
-  --control-hover: #354c3e;
-  --on-accent: #14251b;
+  --control-bg: #191b20;
+  --control-hover: #606979;
+  --on-accent: #1b2029;
 }
 :root[data-theme='light'] {
   --control-bg: #fbfcfa;

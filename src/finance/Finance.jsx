@@ -1,4 +1,5 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
+import { liveQuery } from 'dexie';
 import { Eye, EyeOff } from 'lucide-react';
 import FinanceHelp, { HelpButton, HelpLink } from './FinanceHelp.jsx';
 import FinanceDialog from '../components/FinanceDialog';
@@ -47,6 +48,17 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
   const saving = useRef(false),
     editOpener = useRef(null),
     deleteOpener = useRef(null);
+  useEffect(() => {
+    const subscription = liveQuery(() => snapshot()).subscribe({
+      next(current) {
+        if (current && !saving.current) onChange(current);
+      },
+      error() {
+        E('Не удалось обновить финансовые данные. Перезагрузите страницу.');
+      },
+    });
+    return () => subscription.unsubscribe();
+  }, [onChange]);
   if (!s) return <p>Открытие IndexedDB…</p>;
   const b = balances(s),
     hidden = !!s.preferences?.hideAmounts;
@@ -402,6 +414,7 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
             key={editWindow.operation.id}
             state={s}
             previous={editWindow.operation}
+            hidden={hidden}
             busy={busy}
             onCancel={() => {
               EditWindow(null);
@@ -419,7 +432,7 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
                 )
               ) {
                 (editWindow.context === 'account' ? AN : RN)(
-                  'Операция сохранена. Фильтры могут скрывать изменённую запись.',
+                  `Операция сохранена: «${fields.title}». Остатки пересчитаны. Фильтры сохранены и могут скрывать запись.`,
                 );
                 EditWindow(null);
                 return true;

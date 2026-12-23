@@ -6,18 +6,18 @@
     'Segoe UI',
     sans-serif;
   color-scheme: dark;
-  --bg: #111713;
-  --sidebar: #151d18;
-  --panel: #19221c;
-  --panel2: #1d2922;
-  --line: #2a382f;
-  --text: #edf1eb;
-  --muted: #91a096;
-  --subtle: #68776d;
-  --green: #9bc5a8;
-  --green2: #426b51;
-  --green-bg: #20372a;
-  --blue: #8eb4d1;
+  --bg: #151619;
+  --sidebar: #191a1e;
+  --panel: #1e2025;
+  --panel2: #25272d;
+  --line: #373a43;
+  --text: #eceef2;
+  --muted: #a3a8b3;
+  --subtle: #89909d;
+  --green: #c5cbd6;
+  --green2: #555e70;
+  --green-bg: #2b303b;
+  --blue: #a2b9dc;
   --amber: #d9b477;
   --red: #d58d83;
   --shadow: 0 12px 35px rgba(0, 0, 0, 0.12);
@@ -1985,4 +1985,46 @@ footer span {
   .debt-period {
     flex-wrap: wrap;
   }
+}
+
+/* Neutral graphite surfaces in dark mode; light theme keeps its own palette. */
+:root:not([data-theme='light']) .hero-card,
+:root:not([data-theme='light']) .reading-hero {
+  background: linear-gradient(112deg, #2c3039, #22252c 65%, #30343e);
+  color: #eceef2;
+}
+:root:not([data-theme='light'])
+  :is(
+    .hero-kicker,
+    .hero-copy p,
+    .hero-link,
+    .hero-stats small,
+    .hero-stats strong i,
+    .hero-stats .muted-light,
+    .reading-hero small,
+    .reading-hero strong i,
+    .reading-hero span
+  ) {
+  color: #b7bfcd;
+}
+:root:not([data-theme='light']) .hero-progress {
+  background: #454b59;
+}
+:root:not([data-theme='light']) .hero-progress div {
+  background: #b8c2d4;
+}
+:root:not([data-theme='light']) .hero-orbit {
+  border-color: #b8c2d417;
+}
+:root:not([data-theme='light']) .brand-mark {
+  color: #1c2028;
+}
+:root:not([data-theme='light']) .book-progress div {
+  border-color: #596172;
+  color: #c1c8d4;
+}
+:root:not([data-theme='light']) .book-progress div.filled {
+  background: #b8c2d4;
+  border-color: #b8c2d4;
+  color: #20242c;
 }

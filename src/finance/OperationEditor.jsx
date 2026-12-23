@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { OperationContext, OperationReview } from './OperationReview.jsx';
 import Input from '../components/Input';
 import Select from '../components/Select';
 import { HelpLink } from './FinanceHelp.jsx';
@@ -63,6 +64,7 @@ export default function OperationEditor({
   onSave,
   onCancel,
   busy,
+  hidden = false,
 }) {
   const [fields, F] = useState(() => ({
       ...initial(previous, accountId),
@@ -70,8 +72,27 @@ export default function OperationEditor({
       ...(type ? { type } : {}),
     })),
     [preview, P] = useState(null),
+    [previewState, PS] = useState(null),
+    [checked, Checked] = useState(false),
     [error, E] = useState(''),
     [generation, Generation] = useState(0);
+  const visiblePreview = previewState === state ? preview : null;
+  const checkPreview = (data) => {
+    try {
+      P(
+        operationPreview(
+          state,
+          saveOperation(state, data, previous?.id, previous),
+        ),
+      );
+      PS(state);
+      Checked(true);
+      E('');
+    } catch (e) {
+      P(null);
+      E(e.message);
+    }
+  };
   const currentType = lockedType || type || fields.type;
   const values = {
     ...fields,
@@ -144,6 +165,7 @@ export default function OperationEditor({
     if (result && !previous) {
       F({ ...initial(undefined, accountId), type: currentType });
       P(null);
+      Checked(false);
       Generation((n) => n + 1);
     }
     return result;
@@ -154,13 +176,15 @@ export default function OperationEditor({
       F(initial(undefined, accountId));
       P(null);
       E('');
+      Checked(false);
       Generation((n) => n + 1);
       onTypeChange?.('expense');
     }
   };
   if (currentType === 'repayment')
     return (
-      <fieldset className="debt-dialog-fields" disabled={busy}>
+      <fieldset className="debt-dialog-fields operation-edit" disabled={busy}>
+        <OperationContext state={state} operation={previous} hidden={hidden} />
         {!lockedType && typePicker}
         <RepaymentEditor
           key={previous?.id || generation}
@@ -168,6 +192,27 @@ export default function OperationEditor({
           previous={previous}
           accountId={accountId}
           onBack={cancel}
+          onPreview={(debt, entry) =>
+            checkPreview({ ...entry, debt, type: 'repayment' })
+          }
+          onInvalidate={() => {
+            P(null);
+            E('');
+          }}
+          review={
+            <>
+              <OperationReview
+                preview={visiblePreview}
+                stale={checked && !visiblePreview}
+                hidden={hidden}
+              />
+              {error && (
+                <p role="alert" className="hint-box">
+                  {error}
+                </p>
+              )}
+            </>
+          }
           onSubmit={(debt, entry) =>
             save({
               ...entry,
@@ -256,12 +301,13 @@ export default function OperationEditor({
             ? 'account-operation-form'
             : 'operation-form'
       }
-      className="panel form-panel"
+      className={`panel form-panel ${previous ? 'operation-edit' : ''}`}
       onSubmit={async (e) => {
         e.preventDefault();
         await save(values);
       }}
     >
+      <OperationContext state={state} operation={previous} hidden={hidden} />
       <h3>{previous ? 'Редактировать операцию' : 'Новая операция'}</h3>
       <HelpLink
         topic={
@@ -279,105 +325,106 @@ export default function OperationEditor({
         </p>
       )}
       <fieldset className="debt-dialog-fields" disabled={busy}>
-        <div className="finance-fields">
-          {typePicker}
-          {input('date', 'Дата', 'date')}
-          {input('title', 'Описание')}
-          {input('amount', 'Сумма')}
-          {accountTypes.includes(currentType) &&
-            picker('account', 'Счёт', eligibleAccounts, !!accountId)}
-          {debtTypes.includes(currentType) &&
-            picker('debt', 'Долг', eligibleDebts)}
-          {currentType === 'transfer' &&
-            picker(
-              'to',
-              'Счёт назначения',
-              state.accounts.filter(
-                (a) =>
-                  a.id !== values.account &&
-                  (!a.archived || a.id === previous?.to),
-              ),
-            )}
-          <CategorySelect
-            state={state}
-            value={fields.category}
-            onChange={(e) => update('category', e.target.value)}
-          />
-          {currentType === 'transfer' &&
-            input('received', 'Получено при переводе')}
-          {currentType === 'adjustment' && (
-            <label className="field">
-              Направление корректировки
-              <Select
-                aria-label="Направление корректировки"
-                value={fields.direction}
-                onChange={(e) => update('direction', e.target.value)}
+        <div className={previous ? 'operation-edit-layout' : undefined}>
+          <div className="operation-edit-inputs">
+            <div className="finance-fields">
+              {typePicker}
+              {input('date', 'Дата', 'date')}
+              {input('title', 'Описание')}
+              {input('amount', 'Сумма')}
+              {accountTypes.includes(currentType) &&
+                picker('account', 'Счёт', eligibleAccounts, !!accountId)}
+              {debtTypes.includes(currentType) &&
+                picker('debt', 'Долг', eligibleDebts)}
+              {currentType === 'transfer' &&
+                picker(
+                  'to',
+                  'Счёт назначения',
+                  state.accounts.filter(
+                    (a) =>
+                      a.id !== values.account &&
+                      (!a.archived || a.id === previous?.to),
+                  ),
+                )}
+              <CategorySelect
+                state={state}
+                value={fields.category}
+                onChange={(e) => update('category', e.target.value)}
+              />
+              {currentType === 'transfer' &&
+                input('received', 'Получено при переводе')}
+              {currentType === 'adjustment' && (
+                <label className="field">
+                  Направление корректировки
+                  <Select
+                    aria-label="Направление корректировки"
+                    value={fields.direction}
+                    onChange={(e) => update('direction', e.target.value)}
+                  >
+                    <option value="1">Увеличение</option>
+                    <option value="-1">Уменьшение</option>
+                  </Select>
+                </label>
+              )}
+              {currentType === 'debtOpening' && (
+                <>
+                  {input('openingInterest', 'Начальные проценты')}
+                  {input('openingFees', 'Начальные комиссии')}
+                </>
+              )}
+            </div>
+            <p className="small-note">
+              {currentType === 'debtOpening'
+                ? 'Основной долг указан в поле «Сумма». Начальные проценты и комиссии учитываются отдельно, без нового расхода.'
+                : `Валюта суммы: ${debtTypes.includes(currentType) ? debt?.currency || 'выберите долг' : source?.currency || 'выберите счёт'}`}
+            </p>
+            {currentType === 'transfer' && (
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => {
+                  try {
+                    update(
+                      'received',
+                      (
+                        transferQuote(
+                          state,
+                          values.account,
+                          values.to,
+                          minor(values.amount),
+                        ) / 100
+                      ).toFixed(2),
+                    );
+                  } catch (e) {
+                    E(e.message);
+                  }
+                }}
               >
-                <option value="1">Увеличение</option>
-                <option value="-1">Уменьшение</option>
-              </Select>
-            </label>
-          )}
-          {currentType === 'debtOpening' && (
-            <>
-              {input('openingInterest', 'Начальные проценты')}
-              {input('openingFees', 'Начальные комиссии')}
-            </>
+                Подставить сумму по курсу
+              </button>
+            )}
+            {error && (
+              <p role="alert" className="hint-box">
+                {error}
+              </p>
+            )}
+          </div>
+          {previous && (
+            <OperationReview
+              preview={visiblePreview}
+              stale={checked && !visiblePreview}
+              hidden={hidden}
+            />
           )}
         </div>
-        <p className="small-note">
-          {currentType === 'debtOpening'
-            ? 'Основной долг указан в поле «Сумма». Начальные проценты и комиссии учитываются отдельно, без нового расхода.'
-            : `Валюта суммы: ${debtTypes.includes(currentType) ? debt?.currency || 'выберите долг' : source?.currency || 'выберите счёт'}`}
-        </p>
-        {currentType === 'transfer' && (
-          <button
-            type="button"
-            className="secondary-btn"
-            onClick={() => {
-              try {
-                update(
-                  'received',
-                  (
-                    transferQuote(
-                      state,
-                      values.account,
-                      values.to,
-                      minor(values.amount),
-                    ) / 100
-                  ).toFixed(2),
-                );
-              } catch (e) {
-                E(e.message);
-              }
-            }}
-          >
-            Подставить сумму по курсу
+        <div className="form-actions operation-edit-actions">
+          <button className="primary-btn">
+            {busy ? 'Сохраняем…' : 'Сохранить операцию'}
           </button>
-        )}
-        {error && (
-          <p role="alert" className="hint-box">
-            {error}
-          </p>
-        )}
-        <div className="form-actions">
-          <button className="primary-btn">Сохранить операцию</button>
           <button
             type="button"
             className="secondary-btn"
-            onClick={() => {
-              try {
-                P(
-                  operationPreview(
-                    state,
-                    saveOperation(state, values, previous?.id, previous),
-                  ),
-                );
-                E('');
-              } catch (e) {
-                E(e.message);
-              }
-            }}
+            onClick={() => checkPreview(values)}
           >
             Проверить пересчёт
           </button>
@@ -387,28 +434,8 @@ export default function OperationEditor({
             </button>
           )}
         </div>
-        {preview && (
-          <div className="hint-box" role="status">
-            <strong>Предпросмотр без сохранения</strong>
-            {preview.accounts.map((a) => (
-              <p key={a.id}>
-                {a.name}: {money(a.before, a.currency)} →{' '}
-                {money(a.after, a.currency)}
-              </p>
-            ))}
-            {preview.debts.map((d) => (
-              <p key={d.id}>
-                {d.name}: основной {money(d.after.principal, d.currency)},
-                проценты {money(d.after.interest, d.currency)}, комиссии{' '}
-                {money(d.after.fees, d.currency)}
-              </p>
-            ))}
-            <p>
-              Изменение доходов {money(preview.income)} · расходов{' '}
-              {money(preview.expense)} · денежного потока{' '}
-              {money(preview.cashflow)}
-            </p>
-          </div>
+        {!previous && visiblePreview && (
+          <OperationReview preview={visiblePreview} hidden={hidden} />
         )}
       </fieldset>
     </form>

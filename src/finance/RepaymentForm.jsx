@@ -31,6 +31,9 @@ export function RepaymentForm({
   helpTopic = 'repayment',
   onSubmit,
   onBack,
+  onPreview,
+  onInvalidate,
+  review,
 }) {
   const without = {
     ...state,
@@ -50,6 +53,7 @@ export function RepaymentForm({
   const balance = debtAt(without, debt.id, date),
     source = state.accounts.find((a) => a.id === account);
   const distribute = (value) => {
+    onInvalidate?.();
     A(value);
     try {
       const split = allocate(minor(value), balance);
@@ -115,6 +119,8 @@ export function RepaymentForm({
   return (
     <form
       className="panel form-panel"
+      onInput={() => onInvalidate?.()}
+      onChange={() => onInvalidate?.()}
       onSubmit={(e) => {
         e.preventDefault();
         const title = new FormData(e.currentTarget).get('title');
@@ -191,6 +197,7 @@ export function RepaymentForm({
             aria-label="Счёт списания"
             value={account}
             onChange={(e) => {
+              onInvalidate?.();
               S(e.target.value);
               if (
                 state.accounts.find((a) => a.id === e.target.value)
@@ -242,7 +249,10 @@ export function RepaymentForm({
           <Select
             aria-label="Обязательство по выписке"
             value={period}
-            onChange={(e) => O(e.target.value)}
+            onChange={(e) => {
+              onInvalidate?.();
+              O(e.target.value);
+            }}
           >
             <option value="">Без привязки / досрочное погашение</option>
             {(state.obligations || [])
@@ -258,7 +268,10 @@ export function RepaymentForm({
         <CategorySelect
           state={state}
           value={category}
-          onChange={(e) => Category(e.target.value)}
+          onChange={(e) => {
+            onInvalidate?.();
+            Category(e.target.value);
+          }}
         />
       </div>
       <button
@@ -266,6 +279,7 @@ export function RepaymentForm({
         className="secondary-btn"
         onClick={() => {
           try {
+            onInvalidate?.();
             C(String(cashQuote(state, debt.id, account, minor(amount)) / 100));
             H('');
           } catch (e) {
@@ -275,12 +289,34 @@ export function RepaymentForm({
       >
         Подставить списание по курсу
       </button>
-      {preview}
+      {review || preview}
       <p>
         Комиссия за банковский перевод — отдельный расход со счёта, она не
         уменьшает этот долг.
       </p>
-      <div className="form-actions">
+      <div className="form-actions operation-edit-actions">
+        {onPreview && (
+          <button
+            type="button"
+            className="secondary-btn"
+            onClick={(e) =>
+              onPreview({
+                account,
+                date,
+                amount,
+                cash,
+                principal,
+                interest,
+                fees,
+                obligation: period,
+                category,
+                title: new FormData(e.currentTarget.form).get('title'),
+              })
+            }
+          >
+            Проверить пересчёт
+          </button>
+        )}
         <button className="primary-btn">Сохранить погашение</button>
         <button type="button" className="secondary-btn" onClick={onBack}>
           Отмена
@@ -296,6 +332,9 @@ export default function RepaymentEditor({
   accountId,
   onSubmit,
   onBack,
+  onPreview,
+  onInvalidate,
+  review,
 }) {
   const [selected, setSelected] = useState(previous?.debt || '');
   const debt = state.debts.find((d) => d.id === selected);
@@ -306,7 +345,10 @@ export default function RepaymentEditor({
         <Select
           aria-label="Долг"
           value={selected}
-          onChange={(e) => setSelected(e.target.value)}
+          onChange={(e) => {
+            onInvalidate?.();
+            setSelected(e.target.value);
+          }}
         >
           <option value="">Выберите долг</option>
           {state.debts
@@ -343,6 +385,11 @@ export default function RepaymentEditor({
           }
           accountId={accountId}
           onBack={onBack}
+          onPreview={
+            onPreview ? (fields) => onPreview(debt.id, fields) : undefined
+          }
+          onInvalidate={onInvalidate}
+          review={review}
           onSubmit={(fields) => onSubmit(debt.id, fields)}
         />
       ) : (
