@@ -51,6 +51,7 @@ export default function FinanceDialog({
   onBack,
   viewKey,
   busy = false,
+  className = '',
   children,
 }) {
   const backdrop = useRef(null),
@@ -141,7 +142,7 @@ export default function FinanceDialog({
     >
       <div
         ref={panel}
-        className="modal finance-dialog"
+        className={`modal finance-dialog ${className}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

@@ -1,0 +1,351 @@
+/* Shared compact finance lists and contextual entity surfaces. */
+.accounts-list .entity-row-open {
+  grid-template-columns:
+    minmax(0, 1.3fr) minmax(100px, 0.7fr) minmax(140px, 0.8fr)
+    16px;
+  gap: 14px;
+  padding: 10px 6px;
+}
+.accounts-list .debt-row-open {
+  grid-template-columns:
+    minmax(0, 1.3fr) minmax(70px, 0.45fr) minmax(120px, 0.8fr)
+    minmax(140px, 1fr) 16px;
+}
+.accounts-list .account-list-heading {
+  grid-template-columns:
+    minmax(0, 1.3fr) minmax(100px, 0.7fr) minmax(140px, 0.8fr)
+    56px;
+  gap: 14px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.accounts-list .debt-list-heading {
+  grid-template-columns:
+    minmax(0, 1.3fr) minmax(70px, 0.45fr) minmax(120px, 0.8fr)
+    minmax(140px, 1fr) 56px;
+}
+.debt-list-heading > span:nth-child(4) {
+  text-align: right;
+}
+.entity-currency {
+  display: inline-block;
+  font-size: 10px;
+  line-height: 16px;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.entity-row-chevron {
+  color: var(--muted);
+  transition: transform 140ms ease;
+}
+.entity-row-open:hover .entity-row-chevron {
+  transform: translateX(2px);
+}
+.accounts-list .account-row {
+  transition: background 120ms ease;
+}
+.accounts-list .account-row:focus-within {
+  box-shadow: inset 3px 0 var(--green);
+}
+.accounts-list .entity-payment-status {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.entity-details {
+  gap: 18px;
+}
+.entity-details .account-details-overview {
+  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.entity-details .account-details-primary {
+  gap: 14px;
+}
+.entity-details .account-details-identity {
+  gap: 10px;
+}
+.entity-details .account-details-identity h3 {
+  font-size: 17px;
+}
+.entity-details .account-details-identity p {
+  font-size: 11px;
+}
+.entity-details .account-details-balance {
+  padding: 16px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  gap: 7px;
+}
+.entity-details .account-details-balance > strong {
+  font-size: 30px;
+  letter-spacing: -0.025em;
+}
+.entity-details .account-details-balance > small {
+  font-size: 11px;
+  line-height: 1.5;
+}
+.entity-details .account-details-secondary {
+  padding: 16px;
+}
+.entity-details .account-detail-facts {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.entity-details .account-details-secondary h3 {
+  font-size: 13px;
+  margin-bottom: 14px;
+}
+.entity-details .account-details-primary .account-detail-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 0;
+}
+.entity-details .account-detail-actions button {
+  white-space: normal;
+  gap: 7px;
+  font-size: 11px;
+}
+.entity-details .account-detail-actions svg {
+  flex-shrink: 0;
+}
+.entity-details .account-details-primary > .finance-help-link {
+  margin: 0;
+}
+.debt-component-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.debt-component-grid > span {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+  min-width: 0;
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.debt-component-grid b {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.entity-management-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.entity-management-heading h3 {
+  margin: 0;
+  font-size: 13px;
+}
+.entity-management-heading span {
+  font-size: 10px;
+  color: var(--muted);
+}
+.entity-details > .account-management {
+  border-top: 0;
+  padding-top: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.entity-details .account-management > button {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  text-align: left;
+  padding: 10px;
+  color: var(--text);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.entity-details .account-management > button:hover:not(:disabled) {
+  background: var(--panel2);
+}
+.entity-details .account-management > .danger-btn {
+  border-color: color-mix(in srgb, var(--red) 40%, var(--line));
+  color: var(--red);
+}
+.finance-dialog-backdrop:has(> .entity-dialog) {
+  align-items: start;
+}
+.entity-context {
+  position: sticky;
+  top: -24px;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  margin-bottom: 18px;
+  background: var(--panel2);
+}
+.entity-context-name {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.entity-context-name strong {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.entity-context small {
+  font-size: 10px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.entity-context-value {
+  display: grid;
+  gap: 4px;
+  text-align: right;
+}
+.entity-context-value b {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.entity-action-label {
+  grid-column: 2 / -1;
+  color: var(--muted);
+  font-size: 11px;
+  border-top: 1px solid var(--line);
+  padding-top: 7px;
+}
+.entity-action-body {
+  min-width: 0;
+  animation: entity-arrive 140ms ease-out;
+}
+.entity-action-body > .panel {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.entity-action-body > .hint-box:first-child {
+  margin-top: 0;
+}
+@keyframes entity-arrive {
+  from {
+    opacity: 0.5;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 1100px) {
+  .accounts-list .debt-list-heading {
+    display: none;
+  }
+  .accounts-list .debt-row-open {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 0.65fr) 16px;
+    gap: 8px 12px;
+  }
+  .debt-row-open .account-row-type {
+    display: none;
+  }
+  .debt-row-open .account-mobile-type {
+    display: inline;
+    margin-left: 7px;
+  }
+  .accounts-list .debt-row-open > .entity-payment-status {
+    grid-column: 1 / 3;
+    text-align: left;
+    padding-left: 48px;
+  }
+  .debt-row-open .entity-row-chevron {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .entity-payment-status br {
+    display: none;
+  }
+}
+@media (max-width: 900px) {
+  .accounts-list .entity-row-open:not(.debt-row-open) {
+    grid-template-columns: minmax(0, 1fr) minmax(110px, 0.65fr) 16px;
+    gap: 10px;
+  }
+  .entity-row-open .account-mobile-type {
+    display: inline;
+    margin-left: 7px;
+  }
+}
+@media (max-width: 650px) {
+  .entity-details .account-details-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .entity-details > .account-management {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .entity-context {
+    top: -20px;
+  }
+}
+@media (max-width: 480px) {
+  .accounts-list .entity-row-open,
+  .accounts-list .entity-row-open:not(.debt-row-open) {
+    grid-template-columns: minmax(0, 1fr) minmax(80px, 0.7fr) 12px;
+    gap: 6px;
+    padding: 10px 0;
+  }
+  .accounts-list .account-balance {
+    font-size: 12px;
+  }
+  .accounts-list .entity-row-chevron {
+    width: 12px;
+  }
+  .entity-context {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .entity-context-value {
+    grid-column: 2;
+    text-align: left;
+  }
+  .entity-management-heading {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .entity-details .account-details-balance > strong {
+    font-size: 26px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .entity-action-body {
+    animation: none;
+  }
+  .entity-row-chevron,
+  .accounts-list .account-row {
+    transition: none;
+  }
+}
+.debt-details .account-detail-facts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.debt-details .account-detail-facts > div:first-child,
+.debt-details .account-detail-facts > div:last-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 650px) {
+  .debts-section .panel-head,
+  .categories-section .panel-head {
+    flex-wrap: wrap;
+  }
+}

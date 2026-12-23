@@ -1,6 +1,7 @@
 import { HelpLink } from './FinanceHelp.jsx';
 import React, { useEffect, useRef, useState, useId } from 'react';
-import { MoreHorizontal } from 'lucide-react';
+import { ActionIcon } from './EntityContext.jsx';
+import { MoreHorizontal, ChevronRight } from 'lucide-react';
 import Input from '../components/Input';
 import Select from '../components/Select';
 import { balances, minor, revise, rub } from './core';
@@ -397,7 +398,7 @@ export default function Accounts({ state: s, apply, hidden, busy, onOpen }) {
               </button>
               <button
                 type="button"
-                className="account-row-open"
+                className="account-row-open entity-row-open"
                 aria-label={`Открыть счёт ${a.name}`}
                 onClick={() => {
                   Menu(null);
@@ -410,6 +411,7 @@ export default function Accounts({ state: s, apply, hidden, busy, onOpen }) {
                   </span>
                   <span>
                     <strong>{a.name}</strong>
+                    <span className="entity-currency">{a.currency}</span>
                     <small className="account-mobile-type">
                       {a.type}
                       {a.archived ? ' · Архив' : ''}
@@ -423,6 +425,11 @@ export default function Accounts({ state: s, apply, hidden, busy, onOpen }) {
                 <strong className="account-balance">
                   {hidden ? '••••••' : amount(b.accounts[a.id], a.currency)}
                 </strong>
+                <ChevronRight
+                  className="entity-row-chevron"
+                  size={16}
+                  aria-hidden="true"
+                />
               </button>
               <div className="account-menu-anchor">
                 <button
@@ -543,7 +550,7 @@ export function AccountDetails({
     SOURCES.find((item) => item.id === quote?.source)?.name ||
     (quote?.source === 'manual' ? 'Ручной курс' : 'Сохранённый курс');
   return (
-    <div className="account-details">
+    <div className="account-details entity-details">
       {notice && (
         <p className="hint-box" role="status">
           {notice}
@@ -594,11 +601,14 @@ export function AccountDetails({
                   <button
                     key={action}
                     type="button"
-                    className="secondary-btn"
+                    className={
+                      action === 'expense' ? 'primary-btn' : 'secondary-btn'
+                    }
                     disabled={busy || !!accountActionReason(s, a, action)}
                     title={accountActionReason(s, a, action)}
                     onClick={() => onAction(action)}
                   >
+                    <ActionIcon action={action} />
                     {label}
                   </button>
                 ))}
@@ -686,6 +696,10 @@ export function AccountDetails({
         </ul>
       </section>
 
+      <div className="entity-management-heading">
+        <h3>Управление счётом</h3>
+        <span>Настройки и исправления</span>
+      </div>
       <div className="account-management">
         {accountActions(s, a)
           .filter(

@@ -13,6 +13,7 @@ import RatesPanel from './RatesPanel.jsx';
 import HistoricalValuation from './HistoricalValuation.jsx';
 import Categories from './Categories.jsx';
 import Journal from './Journal.jsx';
+import EntityContext from './EntityContext.jsx';
 import OperationEditor from './OperationEditor.jsx';
 import { emptyFilters } from './journal';
 import { saveOperation, deleteOperation, operationPreview } from './operations';
@@ -291,6 +292,7 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
       {journal('root')}
       {accountWindow && (
         <FinanceDialog
+          className="entity-dialog"
           title={`${{ details: 'Счёт', operation: 'Операция', history: 'Операции', edit: 'Редактировать счёт', opening: 'Начальный остаток', check: 'Сверка остатка', archive: 'Архивирование' }[accountWindow.screen]} · ${s.accounts.find((a) => a.id === accountWindow.id)?.name || 'Счёт'}`}
           busy={busy}
           onClose={closeAccount}
@@ -301,87 +303,131 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
           }
           viewKey={`${accountWindow.id}:${accountWindow.screen}:${accountWindow.key || ''}`}
         >
-          {error && !editWindow && !deleteWindow && (
-            <p className="hint-box" role="alert">
-              {error}
-            </p>
-          )}
-          {!s.accounts.some((a) => a.id === accountWindow.id) ? (
-            <p>Счёт больше не существует.</p>
-          ) : accountWindow.screen === 'details' ? (
-            <AccountDetails
-              state={s}
-              accountId={accountWindow.id}
-              hidden={hidden}
-              busy={busy}
-              notice={accountWindow.notice}
-              onAction={(action, options) =>
-                openAccount(accountWindow.id, action, options)
-              }
-            />
-          ) : accountWindow.screen === 'history' ? (
-            journal('account')
-          ) : accountWindow.screen === 'operation' ? (
-            <OperationEditor
-              key={accountWindow.key}
-              state={s}
-              lockedType={accountWindow.type}
-              accountId={accountWindow.id}
-              busy={busy}
-              onCancel={() => backToDetails()}
-              onSave={async (fields) => {
-                if (await apply((x) => saveOperation(x, fields))) {
-                  backToDetails('Операция сохранена');
-                  return true;
-                }
-                return false;
-              }}
-            />
-          ) : accountWindow.screen === 'archive' ? (
-            <div className="panel form-panel">
-              <p>
-                Убрать счёт в архив? Его остаток{' '}
-                {hidden
-                  ? '••••••'
-                  : new Intl.NumberFormat('ru-RU', {
-                      style: 'currency',
-                      currency: s.accounts.find(
-                        (a) => a.id === accountWindow.id,
-                      ).currency,
-                    }).format(b.accounts[accountWindow.id] / 100)}{' '}
-                останется в активах и общей аналитике. История сохранится.
+          {accountWindow.screen !== 'details' &&
+            (() => {
+              const a = s.accounts.find((a) => a.id === accountWindow.id);
+              return (
+                a && (
+                  <EntityContext
+                    entity={a}
+                    kind="account"
+                    type={a.type}
+                    value={
+                      hidden
+                        ? '••••••'
+                        : new Intl.NumberFormat('ru-RU', {
+                            style: 'currency',
+                            currency: a.currency,
+                          }).format(b.accounts[a.id] / 100)
+                    }
+                    label={
+                      accountWindow.screen === 'operation'
+                        ? {
+                            income: 'Пополнение',
+                            expense: 'Списание',
+                            refund: 'Возврат',
+                            transfer: 'Перевод',
+                            repayment: 'Погашение',
+                          }[accountWindow.type]
+                        : {
+                            history: 'История',
+                            edit: 'Настройки',
+                            opening: 'Начальный остаток',
+                            check: 'Сверка',
+                            archive: 'Архивирование',
+                          }[accountWindow.screen]
+                    }
+                  />
+                )
+              );
+            })()}
+          <div className="entity-action-body" key={accountWindow.screen}>
+            {error && !editWindow && !deleteWindow && (
+              <p className="hint-box" role="alert">
+                {error}
               </p>
-              <HelpLink topic="archive" />
-              <button
-                className="primary-btn"
-                disabled={busy}
-                onClick={async () => {
-                  if (await apply((x) => archiveAccount(x, accountWindow.id)))
-                    backToDetails('Статус счёта обновлён');
+            )}
+            {!s.accounts.some((a) => a.id === accountWindow.id) ? (
+              <p>Счёт больше не существует.</p>
+            ) : accountWindow.screen === 'details' ? (
+              <AccountDetails
+                state={s}
+                accountId={accountWindow.id}
+                hidden={hidden}
+                busy={busy}
+                notice={accountWindow.notice}
+                onAction={(action, options) =>
+                  openAccount(accountWindow.id, action, options)
+                }
+              />
+            ) : accountWindow.screen === 'history' ? (
+              journal('account')
+            ) : accountWindow.screen === 'operation' ? (
+              <OperationEditor
+                key={accountWindow.key}
+                state={s}
+                lockedType={accountWindow.type}
+                accountId={accountWindow.id}
+                hidden={hidden}
+                busy={busy}
+                onCancel={() => backToDetails()}
+                onSave={async (fields) => {
+                  if (await apply((x) => saveOperation(x, fields))) {
+                    backToDetails('Операция сохранена');
+                    return true;
+                  }
+                  return false;
                 }}
-              >
-                Подтвердить архивирование
-              </button>
-              <button className="secondary-btn" onClick={() => backToDetails()}>
-                Отмена
-              </button>
-            </div>
-          ) : (
-            <AccountMaintenance
-              key={accountWindow.id + accountWindow.screen}
-              screen={accountWindow.screen}
-              accountId={accountWindow.id}
-              state={s}
-              apply={apply}
-              hidden={hidden}
-              busy={busy}
-              onBack={() => backToDetails()}
-              onSaved={backToDetails}
-              onAction={(action, options) =>
-                openAccount(accountWindow.id, action, options)
-              }
-            />
-          )}
+              />
+            ) : accountWindow.screen === 'archive' ? (
+              <div className="panel form-panel">
+                <p>
+                  Убрать счёт в архив? Его остаток{' '}
+                  {hidden
+                    ? '••••••'
+                    : new Intl.NumberFormat('ru-RU', {
+                        style: 'currency',
+                        currency: s.accounts.find(
+                          (a) => a.id === accountWindow.id,
+                        ).currency,
+                      }).format(b.accounts[accountWindow.id] / 100)}{' '}
+                  останется в активах и общей аналитике. История сохранится.
+                </p>
+                <HelpLink topic="archive" />
+                <button
+                  className="primary-btn"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (await apply((x) => archiveAccount(x, accountWindow.id)))
+                      backToDetails('Статус счёта обновлён');
+                  }}
+                >
+                  Подтвердить архивирование
+                </button>
+                <button
+                  className="secondary-btn"
+                  onClick={() => backToDetails()}
+                >
+                  Отмена
+                </button>
+              </div>
+            ) : (
+              <AccountMaintenance
+                key={accountWindow.id + accountWindow.screen}
+                screen={accountWindow.screen}
+                accountId={accountWindow.id}
+                state={s}
+                apply={apply}
+                hidden={hidden}
+                busy={busy}
+                onBack={() => backToDetails()}
+                onSaved={backToDetails}
+                onAction={(action, options) =>
+                  openAccount(accountWindow.id, action, options)
+                }
+              />
+            )}
+          </div>
         </FinanceDialog>
       )}
       {editWindow && (

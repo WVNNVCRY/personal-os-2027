@@ -1,3 +1,5 @@
+import EntityContext, { ActionIcon } from './EntityContext.jsx';
+import { ChevronRight } from 'lucide-react';
 import { RepaymentForm } from './RepaymentForm.jsx';
 import { HelpLink } from './FinanceHelp.jsx';
 import { debtHelpTopics } from './guide';
@@ -369,7 +371,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
     go(d.id, key);
   };
   const detail = debt && (
-    <div className="account-details">
+    <div className="account-details entity-details debt-details">
       <div className="account-details-overview">
         <div className="account-details-primary">
           <div className="account-details-identity">
@@ -402,16 +404,20 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                 })()}
               </small>
             )}
-            <span>
-              Основной долг: {show(b.debts[debt.id].principal, debt.currency)}
-            </span>
-            <span>
-              Начисленные проценты:{' '}
-              {show(b.debts[debt.id].interest, debt.currency)}
-            </span>
-            <span>
-              Начисленные комиссии: {show(b.debts[debt.id].fees, debt.currency)}
-            </span>
+            <div className="debt-component-grid">
+              <span>
+                Основной долг:{' '}
+                <b>{show(b.debts[debt.id].principal, debt.currency)}</b>
+              </span>
+              <span>
+                Начисленные проценты:{' '}
+                <b>{show(b.debts[debt.id].interest, debt.currency)}</b>
+              </span>
+              <span>
+                Начисленные комиссии:{' '}
+                <b>{show(b.debts[debt.id].fees, debt.currency)}</b>
+              </span>
+            </div>
           </div>
           {!debt.archived && (
             <div className="account-detail-actions">
@@ -421,6 +427,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                 title={reason(debt, 'repay')}
                 onClick={() => action(debt, 'repay')}
               >
+                <ActionIcon action="repay" />
                 Погасить
               </button>
               {debt.type === 'card' && (
@@ -429,6 +436,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                   disabled={busy || !!reason(debt, 'purchase')}
                   onClick={() => action(debt, 'purchase')}
                 >
+                  <ActionIcon action="purchase" />
                   Покупка по кредитке
                 </button>
               )}
@@ -436,6 +444,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                 className="secondary-btn"
                 onClick={() => action(debt, 'statement')}
               >
+                <ActionIcon action="statement" />
                 Подтвердить платёж
               </button>
             </div>
@@ -604,13 +613,17 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
             );
           })}
       </section>
+      <div className="entity-management-heading">
+        <h3>Управление долгом</h3>
+        <span>Начисления, история и настройки</span>
+      </div>
       <div className="account-management">
         {actions(debt)
           .filter(([a]) => !['repay', 'purchase', 'statement'].includes(a))
           .map(([key, label]) => (
             <button
               key={key}
-              className="text-btn"
+              className={key === 'delete' ? 'text-btn danger-btn' : 'text-btn'}
               disabled={busy || !!reason(debt, key)}
               title={reason(debt, key)}
               onClick={() => action(debt, key)}
@@ -1035,12 +1048,24 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
         </div>
       )}
       <div className="accounts-list">
+        {!!debts.length && (
+          <div
+            className="account-list-heading debt-list-heading"
+            aria-hidden="true"
+          >
+            <span>Долг</span>
+            <span>Тип</span>
+            <span>Задолженность</span>
+            <span>Ближайший платёж</span>
+            <span />
+          </div>
+        )}
         {debts.map((d) => {
           const p = nearestObligation(s, d.id),
             total = debtTotal(b.debts[d.id]);
           return (
             <article
-              className="account-row debt-row"
+              className={`account-row debt-row${drag === d.id ? ' is-dragging' : ''}`}
               key={d.id}
               data-debt-id={d.id}
               aria-label={`Долг ${d.name}`}
@@ -1079,7 +1104,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
               </button>
               <button
                 type="button"
-                className="account-row-open debt-row-open"
+                className="account-row-open debt-row-open entity-row-open"
                 aria-label={`Открыть долг ${d.name}`}
                 onClick={() => go(d.id)}
               >
@@ -1090,13 +1115,22 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                   >
                     {d.icon || '💳'}
                   </span>
-                  <strong>{d.name}</strong>
+                  <span>
+                    <strong>{d.name}</strong>
+                    <span className="entity-currency">
+                      {d.currency}
+                      {d.archived ? ' · Архив' : ''}
+                    </span>
+                    <small className="account-mobile-type">
+                      {debtTypes[d.type]}
+                    </small>
+                  </span>
                 </span>
                 <span className="account-row-type">{debtTypes[d.type]}</span>
                 <strong className="account-balance">
                   {show(total, d.currency)}
                 </strong>
-                <small>
+                <small className="entity-payment-status">
                   {p ? (
                     <>
                       {show(p.remaining, d.currency)} · до {p.due}
@@ -1115,6 +1149,11 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                     'Без графика'
                   )}
                 </small>
+                <ChevronRight
+                  className="entity-row-chevron"
+                  size={16}
+                  aria-hidden="true"
+                />
               </button>
               <div className="account-menu-anchor">
                 <button
@@ -1198,6 +1237,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
       </div>
       {view && (
         <FinanceDialog
+          className="entity-dialog"
           title={
             view.screen === 'create'
               ? 'Новый долг'
@@ -1213,28 +1253,55 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
           }
           viewKey={`${view.id}:${view.screen}:${view.operation?.id || ''}`}
         >
-          <fieldset className="debt-dialog-fields" disabled={busy}>
-            {view.screen !== 'repay' && (
-              <HelpLink
-                topic={
-                  view.screen === 'statement' && view.operation
-                    ? 'debt-period-edit'
-                    : debtHelpTopics[view.screen] || 'debts'
-                }
-              />
-            )}
-            {error && (
-              <p className="hint-box" role="alert">
-                {error}
-              </p>
-            )}
-            {view.notice && (
-              <p className="hint-box" role="status">
-                {view.notice}
-              </p>
-            )}
-            {content || <p>Долг больше не существует</p>}
-          </fieldset>
+          {debt && view.screen !== 'details' && (
+            <EntityContext
+              entity={debt}
+              kind="debt"
+              type={debtTypes[debt.type]}
+              value={show(total, debt.currency)}
+              label={
+                {
+                  repay: 'Погашение',
+                  purchase: 'Покупка',
+                  creditRefund: 'Возврат',
+                  interest: 'Начисление процентов',
+                  fees: 'Начисление комиссии',
+                  statement: 'Платёж по выписке',
+                  history: 'История',
+                  edit: 'Настройки',
+                  opening: 'Начальный долг',
+                  archive: 'Архивирование',
+                  delete: 'Удаление',
+                  deleteOperation: 'Удаление операции',
+                  deletePeriod: 'Удаление выписки',
+                }[view.screen]
+              }
+            />
+          )}
+          <div className="entity-action-body" key={view.screen}>
+            <fieldset className="debt-dialog-fields" disabled={busy}>
+              {view.screen !== 'repay' && (
+                <HelpLink
+                  topic={
+                    view.screen === 'statement' && view.operation
+                      ? 'debt-period-edit'
+                      : debtHelpTopics[view.screen] || 'debts'
+                  }
+                />
+              )}
+              {error && (
+                <p className="hint-box" role="alert">
+                  {error}
+                </p>
+              )}
+              {view.notice && (
+                <p className="hint-box" role="status">
+                  {view.notice}
+                </p>
+              )}
+              {content || <p>Долг больше не существует</p>}
+            </fieldset>
+          </div>
         </FinanceDialog>
       )}
     </section>

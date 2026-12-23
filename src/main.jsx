@@ -52,6 +52,7 @@ import {
 } from 'recharts';
 import './style.css';
 import './components/controls.css';
+import './finance/entities.css';
 import FinanceV2 from './finance/Finance';
 import { initialize, snapshot, mutate } from './finance/store';
 import { balances, rub, migrate, currentTotals } from './finance/core';
