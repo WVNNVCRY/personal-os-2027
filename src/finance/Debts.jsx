@@ -1134,8 +1134,7 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
                   {p ? (
                     <>
                       {show(p.remaining, d.currency)} · до {p.due}
-                      <br />
-                      {p.status}
+                      <br /> {p.status}
                     </>
                   ) : !total ? (
                     d.type === 'card' ? (

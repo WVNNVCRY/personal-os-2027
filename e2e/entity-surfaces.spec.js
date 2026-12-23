@@ -44,7 +44,23 @@ for (const theme of ['dark', 'light'])
     await d.getByLabel('Кредитный лимит').fill('300');
     await d.getByRole('button', { name: 'Создать долг', exact: true }).click();
     await expect(d.getByRole('status')).toContainText('Долг сохранён');
+    await d
+      .getByRole('button', { name: 'Подтвердить платёж', exact: true })
+      .click();
+    await d.getByLabel('Начало периода').fill('2026-01-01');
+    await d.getByLabel('Дата платежа', { exact: true }).fill('2027-01-01');
+    await d.getByLabel('Сумма по выписке').fill('17');
+    await d.getByRole('button', { name: 'Подтвердить обязательство' }).click();
+    await expect(d.getByRole('status')).toContainText(
+      'Обязательство подтверждено',
+    );
     await close(p);
+    await expect(
+      p
+        .getByRole('article', { name: 'Долг Кредитка', exact: true })
+        .locator('.entity-payment-status'),
+    ).toContainText(/2027-01-01\s+\S/);
+
     if (theme === 'light')
       await p.getByRole('button', { name: 'Переключить тему' }).click();
     await p.emulateMedia({ reducedMotion: 'reduce' });
