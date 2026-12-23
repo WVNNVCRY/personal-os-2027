@@ -175,7 +175,7 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   await choose(
     page,
     f.getByRole('combobox', { name: 'Счёт назначения', exact: true }),
-    'Вторая',
+    'Вторая · RUB',
   );
   await f.getByLabel('Сумма', { exact: true }).fill('20');
   await f.getByRole('button', { name: 'Подставить сумму по курсу' }).click();
@@ -216,10 +216,15 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   );
   await edit.getByRole('button', { name: 'Сохранить операцию' }).click();
   await saved(page);
+  await dialog.getByRole('button', { name: 'Назад', exact: true }).click();
   await expect(summary(page, 'Расходы за всё время')).toHaveText('11,50 ₽');
   await expect(dialog).toContainText('Требует повторной сверки');
   await dialog.getByRole('button', { name: 'Вся история' }).click();
   await operation.getByRole('button', { name: 'Удалить' }).click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Подтвердить удаление операции' })
+    .click();
   await expect(summary(page, 'Активы')).toHaveText('89,50 ₽');
   await dialog.getByRole('button', { name: 'Назад', exact: true }).click();
   await expect(
@@ -625,7 +630,7 @@ test('details show five chronological operations, manual FX, private notes and n
   await choose(
     page,
     dialog.getByRole('combobox', { name: 'Счёт назначения', exact: true }),
-    'Евро',
+    'Евро · EUR',
   );
   await dialog.getByLabel('Сумма', { exact: true }).fill('20');
   await dialog

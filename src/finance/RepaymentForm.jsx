@@ -1,3 +1,4 @@
+import { CategorySelect } from './Categories.jsx';
 import React, { useState } from 'react';
 import Input from '../components/Input';
 import Select from '../components/Select';
@@ -11,7 +12,7 @@ import {
   obligationState,
   cashQuote,
 } from './debts';
-import { HelpLink } from './FinanceHelp';
+import { HelpLink } from './FinanceHelp.jsx';
 const money = (n, c = 'RUB') =>
   new Intl.NumberFormat('ru-RU', { style: 'currency', currency: c }).format(
     n / 100,
@@ -44,7 +45,8 @@ export function RepaymentForm({
     [interest, I] = useState(String((previous?.interest || 0) / 100)),
     [fees, F] = useState(String((previous?.fees || 0) / 100)),
     [period, O] = useState(previous?.obligation || nearest?.id || ''),
-    [hint, H] = useState('');
+    [hint, H] = useState(''),
+    [category, Category] = useState(previous?.category || '');
   const balance = debtAt(without, debt.id, date),
     source = state.accounts.find((a) => a.id === account);
   const distribute = (value) => {
@@ -125,6 +127,7 @@ export function RepaymentForm({
           interest,
           fees,
           obligation: period,
+          category,
           title,
         });
       }}
@@ -252,6 +255,11 @@ export function RepaymentForm({
           </Select>
         </label>
         {field('title', 'Описание', previous?.title || 'Погашение долга')}
+        <CategorySelect
+          state={state}
+          value={category}
+          onChange={(e) => Category(e.target.value)}
+        />
       </div>
       <button
         type="button"
@@ -319,7 +327,20 @@ export default function RepaymentEditor({
           key={debt.id + (previous?.id || '')}
           state={state}
           debt={debt}
-          previous={previous}
+          previous={
+            previous && previous.debt !== debt.id
+              ? {
+                  ...previous,
+                  debt: debt.id,
+                  amount: 0,
+                  principal: 0,
+                  interest: 0,
+                  fees: 0,
+                  cash: 0,
+                  obligation: '',
+                }
+              : previous
+          }
           accountId={accountId}
           onBack={onBack}
           onSubmit={(fields) => onSubmit(debt.id, fields)}

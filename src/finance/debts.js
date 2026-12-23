@@ -8,6 +8,7 @@ import {
   revise,
   validate,
   rub,
+  categoryForOperation,
 } from './core.js';
 import { today, transferQuote } from './accounts.js';
 export const debtTypes = {
@@ -241,6 +242,15 @@ export function repay(state, debt, fields, operationId) {
     cash: minor(fields.cash),
     ...split,
     obligation: fields.obligation || '',
+    ...(fields.category !== undefined
+      ? {
+          category: categoryForOperation(
+            state,
+            fields.category,
+            state.operations.find((o) => o.id === operationId),
+          ),
+        }
+      : {}),
   };
   return operationId
     ? revise(state, operationId, operation)

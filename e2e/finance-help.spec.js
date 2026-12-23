@@ -139,7 +139,7 @@ test('incoming foreign transfer history shows actual receiving currency; editing
   await choose(
     page,
     d.getByRole('combobox', { name: 'Счёт назначения' }),
-    'Рубли',
+    'Рубли · RUB',
   );
   await d.getByLabel('Получено при переводе').fill('890');
   await d.getByRole('button', { name: 'Сохранить операцию' }).click();
@@ -160,7 +160,6 @@ test('incoming foreign transfer history shows actual receiving currency; editing
   );
   await d.getByRole('button', { name: 'Сохранить операцию' }).click();
   await saved(page);
-  await d.getByRole('button', { name: 'Вся история' }).click();
   await expect(
     d.getByRole('cell', { name: 'Расход', exact: true }),
   ).toHaveCount(0);

@@ -173,6 +173,10 @@ test('account, expense, edit, delete and reload recalculate the same ledger', as
   await row(page, 'Test purchase')
     .getByRole('button', { name: 'Удалить' })
     .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Подтвердить удаление операции' })
+    .click();
   await expect(card(page, 'Активы')).toHaveText('1 000,00 ₽');
   await expect(card(page, 'Денежный поток за всё время')).toHaveText('0,00 ₽');
 });
@@ -230,9 +234,17 @@ test('credit purchase, interest and split repayment do not double count expenses
   await row(page, 'Statement interest')
     .getByRole('button', { name: 'Удалить' })
     .click();
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Подтвердить удаление операции' })
+    .click();
   await expect(page.getByRole('alert')).toContainText(
     'отрицательную задолженность',
   );
+  await page
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Отмена', exact: true })
+    .click();
   await expect(row(page, 'Statement interest')).toBeVisible();
 });
 

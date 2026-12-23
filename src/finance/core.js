@@ -286,6 +286,18 @@ export function validate(s) {
       ...s,
       operations: chronological.operations.slice(0, i),
     });
+    if (
+      Object.values(b.accounts).some((n) => !Number.isSafeInteger(n)) ||
+      ['income', 'expense', 'cashflow', 'adjustments'].some(
+        (k) => !Number.isSafeInteger(b[k]),
+      ) ||
+      Object.values(b.debts).some(
+        (d) =>
+          Object.values(d).some((n) => !Number.isSafeInteger(n)) ||
+          !Number.isSafeInteger(d.principal + d.interest + d.fees),
+      )
+    )
+      throw Error('Превышен допустимый размер суммы в истории');
     for (const account of s.accounts) {
       if (account.allowNegative === false && b.accounts[account.id] < 0)
         throw Error(
@@ -340,9 +352,41 @@ function validateEntry(operation, previous) {
   )
     throw Error('Сумма операции должна быть больше нуля');
 }
+export function categoryForOperation(state, category, previous) {
+  if (!category || category === previous?.category) return category || '';
+  const selected = state.categories.find((c) => c.id === category);
+  if (!selected) throw Error('Категория не найдена');
+  if (selected.archived) throw Error('Выберите активную категорию');
+  return category;
+}
+function validateTarget(state, operation, previous) {
+  categoryForOperation(state, operation.category, previous);
+  const key =
+    operation.type === 'opening'
+      ? 'account'
+      : operation.type === 'debtOpening'
+        ? 'debt'
+        : null;
+  if (
+    key &&
+    (!previous ||
+      previous.type !== operation.type ||
+      previous[key] !== operation[key]) &&
+    state.operations.some(
+      (o) =>
+        o.id !== previous?.id &&
+        o.type === operation.type &&
+        o[key] === operation[key],
+    )
+  )
+    throw Error(
+      'Начальный остаток уже есть. Исправьте существующую начальную запись.',
+    );
+}
 export function add(s, o, { historicalEdit = false } = {}) {
   if (!historicalEdit) {
     validateEntry({ date: new Date().toLocaleDateString('en-CA'), ...o });
+    validateTarget(s, o);
     if (
       [o.account, o.to]
         .filter(Boolean)
@@ -485,6 +529,7 @@ export function revise(state, operationId, changes) {
       delete operation.openingFees;
     }
   }
+  validateTarget(state, operation, previous);
   const sameValuation =
     ['type', 'date', 'amount', 'openingInterest', 'openingFees'].every(
       (key) => previous[key] === operation[key],

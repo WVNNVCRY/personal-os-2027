@@ -1,6 +1,47 @@
-import React, { useEffect, useId, useRef } from 'react';
+import React, { useEffect, useLayoutEffect, useId, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ArrowLeft } from 'lucide-react';
+
+// A shared stack restores the page only after the last dialog closes, even
+// when React overlaps cleanup/mount or a guide opens above another form.
+const dialogStack = [];
+let backgroundState = [],
+  bodyOverflow = '';
+function registerDialog(element) {
+  if (!dialogStack.length) {
+    bodyOverflow = document.body.style.overflow;
+    backgroundState = [...document.getElementById('root').children].map(
+      (el) => [el, el.inert],
+    );
+  }
+  const entry = { element, inert: element.inert };
+  dialogStack.push(entry);
+  const sync = () => {
+    document.body.style.overflow = 'hidden';
+    backgroundState.forEach(([el]) => {
+      el.inert = true;
+    });
+    dialogStack.forEach((item, index) => {
+      item.element.inert = index !== dialogStack.length - 1;
+    });
+  };
+  sync();
+  return () => {
+    const wasTop = dialogStack.at(-1) === entry;
+    const index = dialogStack.indexOf(entry);
+    if (index >= 0) dialogStack.splice(index, 1);
+    element.inert = entry.inert;
+    if (dialogStack.length) sync();
+    else {
+      document.body.style.overflow = bodyOverflow;
+      backgroundState.forEach(([el, inert]) => {
+        el.inert = inert;
+      });
+      backgroundState = [];
+    }
+    return wasTop;
+  };
+}
 
 // A portal keeps custom select menus above the dialog, without clipping.
 export default function FinanceDialog({
@@ -20,28 +61,14 @@ export default function FinanceDialog({
     restoreFocus = useRef(returnFocus);
   restoreFocus.current = returnFocus;
   useEffect(() => {
-    const previous = document.activeElement,
-      overflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    const previous = document.activeElement;
+    const release = registerDialog(backdrop.current);
     const firstField = panel.current?.querySelector(
       'input[name="amount"],input[name="name"],input[name="balance"],input[inputmode="decimal"]',
     );
     (firstField || close.current)?.focus({ preventScroll: true });
-    const background = [
-      ...document.getElementById('root').children,
-      ...[...document.querySelectorAll('.finance-dialog-backdrop')].filter(
-        (el) => el !== backdrop.current && !el.contains(backdrop.current),
-      ),
-    ];
-    const inert = background.map((element) => element.inert);
-    background.forEach((element) => {
-      element.inert = true;
-    });
     return () => {
-      document.body.style.overflow = overflow;
-      background.forEach((element, i) => {
-        element.inert = inert[i];
-      });
+      if (!release()) return;
       const target =
         restoreFocus.current?.() ||
         (previous?.isConnected
@@ -58,6 +85,21 @@ export default function FinanceDialog({
     );
     (firstField || close.current)?.focus({ preventScroll: true });
   }, [viewKey]);
+  useLayoutEffect(() => {
+    // Disabling a submit button can move focus to body. Restore it after a
+    // failed save so keyboard commands still reach the active modal.
+    if (
+      !busy &&
+      dialogStack.at(-1)?.element === backdrop.current &&
+      !panel.current?.contains(document.activeElement)
+    ) {
+      (
+        panel.current?.querySelector(
+          'input:not(:disabled):not([type="hidden"])',
+        ) || close.current
+      )?.focus({ preventScroll: true });
+    }
+  }, [busy]);
   const keydown = (e) => {
     if (e.defaultPrevented) return;
     if (e.key === 'Escape') {

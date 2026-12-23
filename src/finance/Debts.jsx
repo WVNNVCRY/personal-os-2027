@@ -1,5 +1,5 @@
-import { RepaymentForm } from './RepaymentForm';
-import { HelpLink } from './FinanceHelp';
+import { RepaymentForm } from './RepaymentForm.jsx';
+import { HelpLink } from './FinanceHelp.jsx';
 import { debtHelpTopics } from './guide';
 import React, { useEffect, useRef, useState } from 'react';
 import FinanceDialog from '../components/FinanceDialog';

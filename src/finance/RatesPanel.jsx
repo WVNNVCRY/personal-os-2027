@@ -1,4 +1,4 @@
-import { HelpLink } from './FinanceHelp';
+import { HelpLink } from './FinanceHelp.jsx';
 import React, { useState } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import Input from '../components/Input';

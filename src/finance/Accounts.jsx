@@ -1,4 +1,4 @@
-import { HelpLink } from './FinanceHelp';
+import { HelpLink } from './FinanceHelp.jsx';
 import React, { useEffect, useRef, useState, useId } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import Input from '../components/Input';
