@@ -1,5 +1,12 @@
 import { test, expect } from './fixtures';
-import { choose } from './helpers';
+import {
+  choose,
+  fill,
+  reveal,
+  newAccount,
+  newOperation,
+  financeSection,
+} from './helpers';
 import { mkdirSync } from 'node:fs';
 const metric = (p, name) =>
   p
@@ -7,10 +14,11 @@ const metric = (p, name) =>
     .filter({ has: p.getByText(name, { exact: true }) })
     .locator('strong');
 async function createAccount(p, name, balance) {
+  await newAccount(p);
   const a = p.locator('#account-create-form');
-  await a.getByLabel('Название', { exact: true }).fill(name);
-  await a.getByLabel('Начальный остаток').fill(balance);
-  await a.getByLabel('Дата остатка').fill('2026-01-01');
+  await fill(p, a.getByLabel('Название', { exact: true }), name);
+  await fill(p, a.getByLabel('Начальный остаток'), balance);
+  await fill(p, a.getByLabel('Дата остатка'), '2026-01-01');
   await a.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(
     p.getByRole('article', { name: `Счёт ${name}`, exact: true }),
@@ -34,27 +42,29 @@ for (const theme of ['dark', 'light'])
     await p.getByRole('button', { name: 'Финансы', exact: true }).click();
     await createAccount(p, 'Основной', '1000');
     await createAccount(p, 'Резерв', '200');
+    await financeSection(p, 'Долги и кредитки');
     await p.getByRole('button', { name: 'Добавить долг', exact: true }).click();
     let d = p.getByRole('dialog');
-    await d.getByLabel('Название', { exact: true }).fill('Кредитка');
-    await d.getByLabel('Основной долг', { exact: true }).fill('100');
-    await d.getByLabel('Начальные проценты').fill('5');
-    await d.getByLabel('Начальные комиссии').fill('2');
-    await d.getByLabel('Дата остатка').fill('2026-01-01');
-    await d.getByLabel('Кредитный лимит').fill('300');
+    await fill(p, d.getByLabel('Название', { exact: true }), 'Кредитка');
+    await fill(p, d.getByLabel('Основной долг', { exact: true }), '100');
+    await fill(p, d.getByLabel('Начальные проценты'), '5');
+    await fill(p, d.getByLabel('Начальные комиссии'), '2');
+    await fill(p, d.getByLabel('Дата остатка'), '2026-01-01');
+    await fill(p, d.getByLabel('Кредитный лимит'), '300');
     await d.getByRole('button', { name: 'Создать долг', exact: true }).click();
     await expect(d.getByRole('status')).toContainText('Долг сохранён');
     await d
       .getByRole('button', { name: 'Подтвердить платёж', exact: true })
       .click();
-    await d.getByLabel('Начало периода').fill('2026-01-01');
-    await d.getByLabel('Дата платежа', { exact: true }).fill('2027-01-01');
-    await d.getByLabel('Сумма по выписке').fill('17');
+    await fill(p, d.getByLabel('Начало периода'), '2026-01-01');
+    await fill(p, d.getByLabel('Дата платежа', { exact: true }), '2027-01-01');
+    await fill(p, d.getByLabel('Сумма по выписке'), '17');
     await d.getByRole('button', { name: 'Подтвердить обязательство' }).click();
     await expect(d.getByRole('status')).toContainText(
       'Обязательство подтверждено',
     );
     await close(p);
+    await financeSection(p, 'Долги и кредитки');
     await expect(
       p
         .getByRole('article', { name: 'Долг Кредитка', exact: true })
@@ -92,6 +102,7 @@ for (const theme of ['dark', 'light'])
       }
     }
     await p.setViewportSize({ width: 1440, height: 1000 });
+    await financeSection(p, 'Счета');
     await accountOpen.focus();
     await p.keyboard.press('Enter');
     d = p.getByRole('dialog');
@@ -117,7 +128,7 @@ for (const theme of ['dark', 'light'])
       'animation-name',
       'none',
     );
-    await d.getByLabel('Сумма', { exact: true }).fill('12');
+    await fill(p, d.getByLabel('Сумма', { exact: true }), '12');
     for (const width of [1440, 760, 480, 320]) {
       await p.setViewportSize({ width, height: 900 });
       expect(
@@ -138,6 +149,7 @@ for (const theme of ['dark', 'light'])
     await p.keyboard.press('Escape');
     await expect(accountOpen).toBeFocused();
     await p.setViewportSize({ width: 1440, height: 1000 });
+    await financeSection(p, 'Долги и кредитки');
     await debtOpen.click();
     d = p.getByRole('dialog');
     await expect(d.locator('.debt-component-grid')).toContainText('100,00');
@@ -151,7 +163,7 @@ for (const theme of ['dark', 'light'])
       d.getByRole('combobox', { name: 'Счёт списания' }),
       'Основной · RUB',
     );
-    await d.getByLabel('Сумма погашения, RUB', { exact: true }).fill('17');
+    await fill(p, d.getByLabel('Сумма погашения, RUB', { exact: true }), '17');
     await expect(d.getByLabel('Комиссии', { exact: true })).toHaveValue('2');
     await expect(d.getByLabel('Проценты', { exact: true })).toHaveValue('5');
     await expect(d.getByLabel('Основной долг', { exact: true })).toHaveValue(
@@ -167,6 +179,7 @@ for (const theme of ['dark', 'light'])
     await close(p);
     await expect(debtOpen).toBeFocused();
     await p.getByRole('button', { name: 'Скрыть суммы', exact: true }).click();
+    await financeSection(p, 'Счета');
     await accountOpen.click();
     d = p.getByRole('dialog');
     await d
@@ -175,7 +188,7 @@ for (const theme of ['dark', 'light'])
     await expect(
       d.getByRole('banner', { name: 'Выбранный счёт' }).locator('b'),
     ).toHaveText('••••••');
-    await d.getByLabel('Сумма', { exact: true }).fill('2');
+    await fill(p, d.getByLabel('Сумма', { exact: true }), '2');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
     await expect(d.getByRole('status')).not.toContainText('985,00');
     await expect(d.getByRole('status')).toContainText('••••••');
@@ -189,11 +202,13 @@ for (const theme of ['dark', 'light'])
     await p
       .getByRole('button', { name: 'Показать суммы', exact: true })
       .click();
+    await financeSection(p, 'Долги и кредитки');
     await expect(
       p
         .getByRole('article', { name: 'Долг Кредитка', exact: true })
         .locator('.account-balance'),
     ).toHaveText('90,00 ₽');
+    await financeSection(p, 'Счета');
     await accountOpen.click();
     d = p.getByRole('dialog');
     await d
@@ -202,7 +217,7 @@ for (const theme of ['dark', 'light'])
     await expect(
       d.getByRole('banner', { name: 'Выбранный счёт' }),
     ).toContainText('983,00');
-    await d.getByLabel('Сумма', { exact: true }).fill('2');
+    await fill(p, d.getByLabel('Сумма', { exact: true }), '2');
     await d
       .getByRole('button', { name: 'Сохранить операцию', exact: true })
       .click();

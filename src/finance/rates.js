@@ -1,3 +1,4 @@
+import { decimalText } from '../components/decimal.js';
 // RUB per native currency unit; RUB is the analytics base.
 export const DAY = 86_400_000;
 export const MIN_INTERVAL = 60_000;
@@ -17,7 +18,7 @@ export const SOURCES = [
   },
 ];
 function decimal(value) {
-  const string = String(value).trim().replace(/\s/g, '').replace(',', '.');
+  const string = decimalText(value);
   if (!/^\d{1,14}(\.\d{1,12})?$/.test(string))
     throw Error('Курс должен быть положительным числом');
   const [whole, fraction = ''] = string.split('.');

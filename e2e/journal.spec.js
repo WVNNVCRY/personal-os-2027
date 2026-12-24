@@ -1,5 +1,13 @@
 import { test, expect } from './fixtures';
-import { choose } from './helpers';
+import {
+  choose,
+  fill,
+  reveal,
+  newAccount,
+  newOperation,
+  financeSection,
+  allJournal,
+} from './helpers';
 import { mkdirSync } from 'node:fs';
 const journal = (p) => p.locator('#finance-journal');
 const stat = (p, name) =>
@@ -16,21 +24,23 @@ async function open(p) {
   await p.getByRole('button', { name: 'Финансы', exact: true }).click();
 }
 async function account(p, name = 'Карта', balance = '1000') {
+  await newAccount(p);
   const f = p.locator('#account-create-form');
-  await f.getByLabel('Название', { exact: true }).fill(name);
-  await f.getByLabel('Начальный остаток').fill(balance);
-  await f.getByLabel('Дата остатка').fill('2026-01-01');
+  await fill(p, f.getByLabel('Название', { exact: true }), name);
+  await fill(p, f.getByLabel('Начальный остаток'), balance);
+  await fill(p, f.getByLabel('Дата остатка'), '2026-01-01');
   await f.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(
     p.getByRole('article', { name: `Счёт ${name}`, exact: true }),
   ).toBeVisible();
 }
 async function category(p, name) {
+  await financeSection(p, 'Настройки финансов');
   await p
     .getByRole('button', { name: 'Добавить категорию', exact: true })
     .click();
   const d = p.getByRole('dialog');
-  await d.getByLabel('Название категории').fill(name);
+  await fill(p, d.getByLabel('Название категории'), name);
   await d.getByRole('button', { name: 'Сохранить категорию' }).click();
   await expect(d).toHaveCount(0);
 }
@@ -46,11 +56,12 @@ async function entry(
     to,
   },
 ) {
+  await newOperation(p);
   const f = p.locator('#operation-form');
   await choose(p, f.getByRole('combobox', { name: 'Тип', exact: true }), type);
-  await f.getByLabel('Дата', { exact: true }).fill(date);
-  await f.getByLabel('Описание').fill(title);
-  await f.getByLabel('Сумма', { exact: true }).fill(amount);
+  await fill(p, f.getByLabel('Дата', { exact: true }), date);
+  await fill(p, f.getByLabel('Описание'), title);
+  await fill(p, f.getByLabel('Сумма', { exact: true }), amount);
   await choose(
     p,
     f.getByRole('combobox', { name: 'Счёт', exact: true }),
@@ -71,9 +82,10 @@ async function entry(
   await f
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
-  await expect(f.getByLabel('Сумма', { exact: true })).toHaveValue('');
+  await expect(p.getByRole('dialog')).toHaveCount(0);
 }
 async function edit(p, title) {
+  await financeSection(p, 'Журнал');
   await row(p, title)
     .getByRole('button', { name: 'Изменить', exact: true })
     .click();
@@ -86,6 +98,7 @@ test('category management preserves linked history and money; archive affects ne
   await account(page);
   await category(page, ' Еда ');
   await entry(page, { title: 'Продукты', amount: '25', categoryName: 'Еда' });
+  await financeSection(page, 'Настройки финансов');
   const categories = page.locator('.categories-section');
   let cat = categories
     .locator('li')
@@ -95,15 +108,17 @@ test('category management preserves linked history and money; archive affects ne
     .getByRole('button', { name: 'Редактировать Еда', exact: true })
     .click();
   let d = page.getByRole('dialog');
-  await d.getByLabel('Название категории').fill('Продукты дома');
+  await fill(page, d.getByLabel('Название категории'), 'Продукты дома');
   await d.getByRole('button', { name: 'Сохранить категорию' }).click();
+  await allJournal(page);
   await expect(row(page, 'Продукты')).toContainText('Продукты дома');
   await expect(stat(page, 'Расходы за всё время')).toHaveText('25,00 ₽');
   await expect(stat(page, 'Активы')).toHaveText('975,00 ₽');
+  await financeSection(page, 'Настройки финансов');
   await page
     .getByRole('button', { name: 'Добавить категорию', exact: true })
     .click();
-  await d.getByLabel('Название категории').fill(' продукты   ДОМА ');
+  await fill(page, d.getByLabel('Название категории'), ' продукты   ДОМА ');
   await d.getByRole('button', { name: 'Сохранить категорию' }).click();
   await expect(d.getByRole('alert')).toContainText('уже есть');
   await expect(d.getByLabel('Название категории')).toHaveValue(
@@ -119,22 +134,26 @@ test('category management preserves linked history and money; archive affects ne
     cat.getByRole('button', { name: 'Удалить Продукты дома', exact: true }),
   ).toBeDisabled();
   await cat.getByRole('button', { name: 'В архив', exact: true }).click();
+  await allJournal(page);
   await expect(row(page, 'Продукты')).toContainText('Продукты дома');
+  await newOperation(page);
   const f = page.locator('#operation-form');
   await f.getByRole('combobox', { name: 'Категория', exact: true }).click();
   await expect(
     page.getByRole('option', { name: 'Продукты дома', exact: true }),
   ).toHaveCount(0);
   await page.keyboard.press('Escape');
+  await f.getByRole('button', { name: 'Отмена', exact: true }).click();
   d = await edit(page, 'Продукты');
   await expect(
     d.getByRole('combobox', { name: 'Категория', exact: true }),
   ).toHaveText('Продукты дома (архив)');
-  await d.getByLabel('Описание').fill('Уточнение продуктов');
+  await fill(page, d.getByLabel('Описание'), 'Уточнение продуктов');
   await d
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
   await expect(row(page, 'Уточнение продуктов')).toContainText('Продукты дома');
+  await financeSection(page, 'Настройки финансов');
   await choose(
     page,
     categories.getByRole('combobox', { name: 'Статус категорий' }),
@@ -159,6 +178,7 @@ test('category management preserves linked history and money; archive affects ne
     0,
   );
   await page.reload();
+  await allJournal(page);
   await expect(row(page, 'Уточнение продуктов')).toContainText('Продукты дома');
   await expect(stat(page, 'Расходы за всё время')).toHaveText('25,00 ₽');
 });
@@ -184,7 +204,11 @@ test('journal filters combine and survive editing; account history has isolated 
     to: 'Наличные',
   });
   const j = journal(page);
-  await j.getByRole('textbox', { name: 'Поиск по журналу' }).fill('еда КОФЕ');
+  await fill(
+    page,
+    j.getByRole('textbox', { name: 'Поиск по журналу' }),
+    'еда КОФЕ',
+  );
   await choose(
     page,
     j.getByRole('combobox', { name: 'Тип в журнале' }),
@@ -195,20 +219,22 @@ test('journal filters combine and survive editing; account history has isolated 
     j.getByRole('combobox', { name: 'Категория в журнале' }),
     'Еда',
   );
-  await j.getByLabel('С даты', { exact: true }).fill('2026-01-03');
-  await j.getByLabel('По дату', { exact: true }).fill('2026-01-03');
+  await fill(page, j.getByLabel('С даты', { exact: true }), '2026-01-03');
+  await fill(page, j.getByLabel('По дату', { exact: true }), '2026-01-03');
   await expect(j.getByRole('row')).toHaveCount(2);
   await expect(stat(page, 'Активы')).toHaveText('1 030,00 ₽');
   const d = await edit(page, 'Кофе и чай');
-  await d.getByLabel('Сумма', { exact: true }).fill('25');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '25');
   await d
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
   await expect(j.getByRole('row')).toHaveCount(2);
+  await financeSection(page, 'Журнал');
   await expect(
     j.getByRole('textbox', { name: 'Поиск по журналу' }),
   ).toHaveValue('еда КОФЕ');
   await expect(stat(page, 'Расходы за всё время')).toHaveText('25,00 ₽');
+  await financeSection(page, 'Счета');
   await page
     .getByRole('button', { name: 'Открыть счёт Наличные', exact: true })
     .click();
@@ -217,6 +243,7 @@ test('journal filters combine and survive editing; account history has isolated 
     .getByRole('button', { name: 'Вся история' })
     .click();
   const h = page.getByRole('dialog');
+  await h.locator('details > summary').click();
   await choose(
     page,
     h.getByRole('combobox', { name: 'Тип в журнале' }),
@@ -225,6 +252,7 @@ test('journal filters combine and survive editing; account history has isolated 
   await expect(h.getByRole('row')).toHaveCount(2);
   await expect(h.getByRole('row').last()).toContainText('+10,00 ₽');
   await h.getByRole('button', { name: 'Закрыть окно' }).click();
+  await financeSection(page, 'Журнал');
   await expect(
     j.getByRole('textbox', { name: 'Поиск по журналу' }),
   ).toHaveValue('еда КОФЕ');
@@ -233,19 +261,20 @@ test('journal filters combine and survive editing; account history has isolated 
   );
   await j.getByRole('button', { name: 'Сбросить фильтры' }).click();
   await expect(j.getByRole('row')).toHaveCount(6);
-  await j.getByLabel('С даты', { exact: true }).fill('2026-02-01');
-  await j.getByLabel('По дату', { exact: true }).fill('2026-01-01');
+  await fill(page, j.getByLabel('С даты', { exact: true }), '2026-02-01');
+  await fill(page, j.getByLabel('По дату', { exact: true }), '2026-01-01');
   await expect(j.getByRole('alert')).toContainText('позже');
   await expect(stat(page, 'Активы')).toHaveText('1 025,00 ₽');
 });
-test('operation preview is read-only, journal editing preserves the new-entry draft, and deletion cancellation/rejection keep records', async ({
+test('operation preview is read-only, nested help preserves editing fields and cancelled new-entry forms do not write, and deletion cancellation/rejection keep records', async ({
   page,
 }) => {
   await open(page);
   await account(page);
+  await newOperation(page);
   const f = page.locator('#operation-form');
-  await f.getByLabel('Описание').fill('Черновик');
-  await f.getByLabel('Сумма', { exact: true }).fill('10');
+  await fill(page, f.getByLabel('Описание'), 'Черновик');
+  await fill(page, f.getByLabel('Сумма', { exact: true }), '10');
   await choose(
     page,
     f.getByRole('combobox', { name: 'Счёт', exact: true }),
@@ -259,10 +288,13 @@ test('operation preview is read-only, journal editing preserves the new-entry dr
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
   await expect(row(page, 'Черновик')).toBeVisible();
-  await f.getByLabel('Описание').fill('Не терять новый черновик');
-  await f.getByLabel('Сумма', { exact: true }).fill('5');
+  await newOperation(page);
+  await fill(page, f.getByLabel('Описание'), 'Отменённый черновик');
+  await fill(page, f.getByLabel('Сумма', { exact: true }), '5');
+  await f.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(row(page, 'Отменённый черновик')).toHaveCount(0);
   let d = await edit(page, 'Черновик');
-  await d.getByLabel('Сумма', { exact: true }).fill('20');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '20');
   await d
     .getByRole('button', { name: 'Как пользоваться этим действием' })
     .click();
@@ -278,9 +310,7 @@ test('operation preview is read-only, journal editing preserves the new-entry dr
   await d
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
-  await expect(f.getByLabel('Описание')).toHaveValue(
-    'Не терять новый черновик',
-  );
+  await expect(f).toHaveCount(0);
   await expect(stat(page, 'Активы')).toHaveText('980,00 ₽');
   await row(page, 'Черновик')
     .getByRole('button', { name: 'Удалить', exact: true })
@@ -317,13 +347,14 @@ test('concurrent journal edit cannot silently overwrite a newer record and reope
   await edit(page, 'Исходная запись');
   const other = await context.newPage();
   await other.goto('./');
+  await allJournal(other);
   const second = await edit(other, 'Исходная запись');
-  await second.getByLabel('Описание').fill('Изменено в другой вкладке');
+  await fill(other, second.getByLabel('Описание'), 'Изменено в другой вкладке');
   await second
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
   const d = page.getByRole('dialog');
-  await d.getByLabel('Сумма', { exact: true }).fill('20');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '20');
   await d
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
@@ -395,12 +426,17 @@ test('journal pagination and all filters operate offline after import; date/cate
       }),
     ),
   });
+  await allJournal(page);
   const j = journal(page);
   await expect(j.getByText('Страница 1 из 2', { exact: true })).toBeVisible();
   await expect(row(page, 'Строка 60')).toBeVisible();
   await j.getByRole('button', { name: 'Следующая страница' }).click();
   await expect(row(page, 'Строка 01')).toBeVisible();
-  await j.getByRole('textbox', { name: 'Поиск по журналу' }).fill('строка 60');
+  await fill(
+    page,
+    j.getByRole('textbox', { name: 'Поиск по журналу' }),
+    'строка 60',
+  );
   await expect(j.getByRole('row')).toHaveCount(2);
   await expect(stat(page, 'Активы')).toHaveText('1 060,00 ₽');
   if (process.env.PW_DEV_SERVER !== '1') {
@@ -415,8 +451,13 @@ test('journal pagination and all filters operate offline after import; date/cate
     });
     await context.setOffline(true);
     await page.reload();
+    await allJournal(page);
   }
-  await j.getByRole('textbox', { name: 'Поиск по журналу' }).fill('СТРОКА 60');
+  await fill(
+    page,
+    j.getByRole('textbox', { name: 'Поиск по журналу' }),
+    'СТРОКА 60',
+  );
   await expect(row(page, 'Строка 60')).toBeVisible();
   await context.setOffline(false);
 });

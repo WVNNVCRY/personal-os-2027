@@ -1,5 +1,12 @@
 import { test, expect } from './fixtures';
-import { choose } from './helpers';
+import {
+  choose,
+  fill,
+  reveal,
+  newAccount,
+  newOperation,
+  financeSection,
+} from './helpers';
 import { mkdirSync } from 'node:fs';
 const form = (page, name) =>
   page
@@ -17,15 +24,16 @@ async function open(page) {
   await page.getByRole('button', { name: 'Финансы', exact: true }).click();
 }
 async function account(page, name, balance = '100', currency = 'RUB') {
+  await newAccount(page);
   const f = form(page, 'Добавить счёт');
-  await f.getByLabel('Название', { exact: true }).fill(name);
+  await fill(page, f.getByLabel('Название', { exact: true }), name);
   await choose(
     page,
     f.getByRole('combobox', { name: 'Валюта', exact: true }),
     currency,
   );
-  await f.getByLabel('Начальный остаток').fill(balance);
-  await f.getByLabel('Дата остатка').fill('2026-01-01');
+  await fill(page, f.getByLabel('Начальный остаток'), balance);
+  await fill(page, f.getByLabel('Дата остатка'), '2026-01-01');
   await f.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(row(page, name)).toBeVisible();
 }
@@ -72,7 +80,11 @@ test('row edit, colors, privacy, drag order, archive and export/import persist',
   await account(page, 'Запасная', '0');
   await action(page, 'Основная', 'Редактировать');
   const edit = form(page, 'Редактировать счёт');
-  await edit.getByLabel('Название', { exact: true }).fill('Переименованная');
+  await fill(
+    page,
+    edit.getByLabel('Название', { exact: true }),
+    'Переименованная',
+  );
   await expect(
     edit.getByRole('combobox', { name: 'Валюта', exact: true }),
   ).toBeDisabled();
@@ -159,11 +171,11 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   await expect(
     f.getByRole('combobox', { name: 'Счёт назначения', exact: true }),
   ).toHaveCount(0);
-  await f.getByLabel('Описание').fill('Покупка');
-  await f.getByLabel('Сумма', { exact: true }).fill('101');
+  await fill(page, f.getByLabel('Описание'), 'Покупка');
+  await fill(page, f.getByLabel('Сумма', { exact: true }), '101');
   await f.getByRole('button', { name: 'Сохранить операцию' }).click();
   await expect(dialog.getByRole('alert')).toContainText('Недостаточно средств');
-  await f.getByLabel('Сумма', { exact: true }).fill('10,50');
+  await fill(page, f.getByLabel('Сумма', { exact: true }), '10,50');
   await f.getByRole('button', { name: 'Сохранить операцию' }).click();
   await saved(page);
   await expect(
@@ -177,9 +189,8 @@ test('quick operations, overdraft, reconciliation and replacement update one led
     f.getByRole('combobox', { name: 'Счёт назначения', exact: true }),
     'Вторая · RUB',
   );
-  await f.getByLabel('Сумма', { exact: true }).fill('20');
-  await f.getByRole('button', { name: 'Подставить сумму по курсу' }).click();
-  await expect(f.getByLabel('Получено при переводе')).toHaveValue('20.00');
+  await fill(page, f.getByLabel('Сумма', { exact: true }), '20');
+  await expect(f.getByLabel('Получено при переводе')).toHaveCount(0);
   await f.getByRole('button', { name: 'Сохранить операцию' }).click();
   await saved(page);
   await expect(dialog.locator('.account-recent-list li').first()).toContainText(
@@ -194,8 +205,12 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   await close(page);
   await action(page, 'Основная', 'Сверить остаток');
   const check = form(page, 'Сверить остаток: Основная');
-  await check.getByLabel('Фактический остаток').fill('68.50');
-  await check.getByLabel('Причина корректировки').fill('Неизвестная комиссия');
+  await fill(page, check.getByLabel('Фактический остаток'), '68.50');
+  await fill(
+    page,
+    check.getByLabel('Причина корректировки'),
+    'Неизвестная комиссия',
+  );
   await check.getByRole('button', { name: 'Внести корректировку' }).click();
   await saved(page, 'Остаток сверен');
   await expect(dialog).toContainText('Сверено');
@@ -232,6 +247,7 @@ test('quick operations, overdraft, reconciliation and replacement update one led
   ).toContainText('69,50');
   await close(page);
   await action(page, 'Вторая', 'Операции');
+  await dialog.locator('details > summary').click();
   await expect(
     dialog.getByRole('combobox', { name: 'Счёт в журнале' }),
   ).toHaveText('Вторая · RUB');
@@ -355,7 +371,7 @@ test('opening correction preview, empty-account currency, deletion and offline p
   await account(page, 'Проверка');
   await action(page, 'Проверка', 'Исправить начальный остаток');
   const opening = form(page, 'Исправить начальный остаток');
-  await opening.getByLabel('Новый начальный остаток').fill('120');
+  await fill(page, opening.getByLabel('Новый начальный остаток'), '120');
   await expect(opening).toContainText('120,00');
   await opening
     .getByRole('button', { name: 'Исправить остаток', exact: true })
@@ -444,7 +460,7 @@ test('one dialog navigates between details and every action; menu and keyboard p
     await expect(
       dialog.getByRole('combobox', { name: 'Счёт', exact: true }),
     ).toHaveText('Модальная карта · RUB');
-    await dialog.getByLabel('Сумма', { exact: true }).fill('12.34');
+    await fill(page, dialog.getByLabel('Сумма', { exact: true }), '12.34');
     const combo = dialog.getByRole('combobox', { name: 'Тип', exact: true });
     await expect(combo).toBeDisabled();
     await expect(page.getByRole('listbox')).toHaveCount(0);
@@ -462,7 +478,11 @@ test('one dialog navigates between details and every action; menu and keyboard p
   await dialog
     .getByRole('button', { name: 'Редактировать', exact: true })
     .click();
-  await dialog.getByLabel('Название', { exact: true }).fill('Не сохранять');
+  await fill(
+    page,
+    dialog.getByLabel('Название', { exact: true }),
+    'Не сохранять',
+  );
   const back = dialog.getByRole('button', { name: 'Назад', exact: true });
   await back.focus();
   await back.press('Shift+Tab');
@@ -505,7 +525,7 @@ for (const theme of ['dark', 'light'])
       await page.getByRole('button', { name: 'Переключить тему' }).click();
     await action(page, 'Окно', 'Добавить расход');
     const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Сумма', { exact: true }).fill('200');
+    await fill(page, dialog.getByLabel('Сумма', { exact: true }), '200');
     await dialog.getByRole('button', { name: 'Сохранить операцию' }).click();
     await expect(dialog.getByRole('alert')).toContainText(
       'Недостаточно средств',
@@ -526,7 +546,7 @@ for (const theme of ['dark', 'light'])
     await page.setViewportSize({ width: 1440, height: 1000 });
     mkdirSync('.artifacts', { recursive: true });
     await page.screenshot({ path: `.artifacts/account-dialog-${theme}.png` });
-    await dialog.getByLabel('Сумма', { exact: true }).fill('10');
+    await fill(page, dialog.getByLabel('Сумма', { exact: true }), '10');
     await dialog.getByRole('button', { name: 'Сохранить операцию' }).click();
     await saved(page);
     await expect(
@@ -544,8 +564,8 @@ test('failed database write keeps values; double retry saves one operation then 
   await account(page, 'Проверка записи');
   await action(page, 'Проверка записи', 'Добавить расход');
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Описание').fill('Надёжная запись');
-  await dialog.getByLabel('Сумма', { exact: true }).fill('10');
+  await fill(page, dialog.getByLabel('Описание'), 'Надёжная запись');
+  await fill(page, dialog.getByLabel('Сумма', { exact: true }), '10');
   await page.evaluate(() => {
     window.originalFinancialPut = IDBObjectStore.prototype.put;
     IDBObjectStore.prototype.put = function () {
@@ -582,14 +602,15 @@ test('details show five chronological operations, manual FX, private notes and n
   page,
 }) => {
   await open(page);
+  await financeSection(page, 'Настройки финансов');
   await choose(
     page,
     page.getByRole('combobox', { name: 'Режим курсов' }),
     'Вручную',
   );
   const fx = form(page, 'Ручные курсы к RUB');
-  await fx.getByLabel('1 USD, RUB').fill('100');
-  await fx.getByLabel('1 EUR, RUB').fill('125');
+  await fill(page, fx.getByLabel('1 USD, RUB'), '100');
+  await fill(page, fx.getByLabel('1 EUR, RUB'), '125');
   await fx
     .getByRole('button', { name: 'Сохранить курсы', exact: true })
     .click();
@@ -613,9 +634,9 @@ test('details show five chronological operations, manual FX, private notes and n
     await dialog
       .getByRole('button', { name: 'Добавить доход', exact: true })
       .click();
-    await dialog.getByLabel('Описание').fill(title);
-    await dialog.getByLabel('Дата', { exact: true }).fill(date);
-    await dialog.getByLabel('Сумма', { exact: true }).fill('1');
+    await fill(page, dialog.getByLabel('Описание'), title);
+    await fill(page, dialog.getByLabel('Дата', { exact: true }), date);
+    await fill(page, dialog.getByLabel('Сумма', { exact: true }), '1');
     await dialog.getByRole('button', { name: 'Сохранить операцию' }).click();
     await saved(page);
   }
@@ -632,7 +653,7 @@ test('details show five chronological operations, manual FX, private notes and n
     dialog.getByRole('combobox', { name: 'Счёт назначения', exact: true }),
     'Евро · EUR',
   );
-  await dialog.getByLabel('Сумма', { exact: true }).fill('20');
+  await fill(page, dialog.getByLabel('Сумма', { exact: true }), '20');
   await dialog
     .getByRole('button', { name: 'Подставить сумму по курсу' })
     .click();

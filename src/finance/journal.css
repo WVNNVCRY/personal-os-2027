@@ -226,3 +226,62 @@
 .operation-edit.form-panel > .finance-help-link {
   margin: 0;
 }
+
+[hidden] {
+  display: none !important;
+}
+.finance-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 16px 0 24px;
+}
+.finance-tabs button {
+  font-size: 12px;
+}
+.finance-daily-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 20px;
+  flex-wrap: wrap;
+}
+.finance-daily-heading h2 {
+  margin: 0;
+}
+.finance-add {
+  margin-bottom: 16px;
+}
+.journal-quick-filters {
+  display: grid;
+  grid-template-columns: minmax(160px, 0.4fr) minmax(0, 1fr);
+  gap: 16px;
+  margin: 16px 0;
+}
+.finance-disclosure {
+  border-top: 1px solid var(--line);
+  padding: 14px 0;
+  font-size: 12px;
+}
+.finance-disclosure > summary {
+  cursor: pointer;
+  color: var(--muted);
+  padding: 4px 0;
+}
+.finance-disclosure[open] > summary {
+  margin-bottom: 16px;
+}
+.field-error {
+  color: var(--red);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.ui-input[aria-invalid='true'] {
+  border-color: var(--red);
+}
+@media (max-width: 600px) {
+  .journal-quick-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

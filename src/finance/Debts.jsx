@@ -43,15 +43,44 @@ const field = (name, label, value = '', type = 'text', required = true) => (
     {label}
     <Input
       name={name}
+      aria-label={label}
+      decimal={
+        [
+          'balance',
+          'openingInterest',
+          'openingFees',
+          'limit',
+          'amount',
+        ].includes(name)
+          ? 'money'
+          : name === 'rate'
+            ? 'percent'
+            : undefined
+      }
+      minValue={
+        [
+          'balance',
+          'openingInterest',
+          'openingFees',
+          'limit',
+          'rate',
+          'amount',
+        ].includes(name)
+          ? 0
+          : undefined
+      }
       defaultValue={value}
       type={type}
       required={required}
+      min={name === 'paymentDay' ? 1 : undefined}
       max={
-        name === 'date'
-          ? value && value > today()
-            ? value
-            : today()
-          : undefined
+        name === 'paymentDay'
+          ? 31
+          : name === 'date'
+            ? value && value > today()
+              ? value
+              : today()
+            : undefined
       }
     />
   </label>
@@ -136,68 +165,120 @@ function DebtForm({ state, debt, onSubmit, onBack }) {
         {!debt && (
           <>
             {field('balance', 'Основной долг', '0')}
-            {field('openingInterest', 'Начальные проценты', '0')}
-            {field('openingFees', 'Начальные комиссии', '0')}
             {field('date', 'Дата остатка', today(), 'date')}
           </>
         )}
-        {field('rate', 'Ставка %', debt?.rate || '0')}
-        {pick('ratePeriod', 'Период ставки', debt?.ratePeriod || 'year', [
-          ['year', 'Годовая'],
-          ['month', 'Месячная'],
-        ])}
-        <label className="field">
-          Правило обязательного платежа
-          <Select
-            name="minimumMode"
-            aria-label="Правило обязательного платежа"
-            value={mode}
-            onChange={(e) => Mode(e.target.value)}
-          >
-            <option value="none">Без регулярного платежа</option>
-            <option value="fixed">Фиксированная сумма</option>
-            <option value="percent">Процент от общей задолженности</option>
-          </Select>
-        </label>
-        {mode !== 'none' ? (
-          field('minimum', 'Размер платежа по правилу', debt?.minimum || '0')
-        ) : (
-          <input type="hidden" name="minimum" value="0" />
-        )}
-        {field('due', 'Ближайшая дата платежа', debt?.due || '', 'date', false)}
-        {mode !== 'none' ? (
-          field('paymentDay', 'День платежа', debt?.paymentDay || '1', 'number')
-        ) : (
-          <input
-            type="hidden"
-            name="paymentDay"
-            value={debt?.paymentDay || '1'}
-          />
-        )}
-        {type === 'card' &&
-          field('limit', 'Кредитный лимит', String((debt?.limit || 0) / 100))}
-        {pick(
-          'color',
-          'Цвет',
-          debt?.color || colors[0],
-          colors.map((c, i) => [
-            c,
-            ['Индиго', 'Голубой', 'Зелёный', 'Янтарный', 'Розовый', 'Серый'][i],
-          ]),
-        )}
-        {pick(
-          'icon',
-          'Значок',
-          debt?.icon || '💳',
-          icons.map((c) => [c, c]),
-        )}
-        {field('note', 'Примечание', debt?.note || '', 'text', false)}
       </div>
-      <p>
-        Начальные проценты и комиссии уже входят в старый долг и не создают
-        новые расходы. Платёж по правилу — расчётный; фактическое обязательство
-        подтверждается по выписке.
-      </p>
+      {!debt && (
+        <details className="finance-disclosure">
+          <summary>Уже начислены проценты или комиссии</summary>
+          <p className="small-note">
+            Если банк показывает общий долг, вычтите эти суммы из поля «Основной
+            долг», чтобы не учесть их дважды.
+          </p>
+          <div className="finance-fields">
+            {field('openingInterest', 'Начальные проценты', '0')}
+            {field('openingFees', 'Начальные комиссии', '0')}
+          </div>
+        </details>
+      )}
+      <details className="finance-disclosure" open={debt ? true : undefined}>
+        <summary>Условия: ставка, лимит и платёж</summary>
+        <div className="finance-fields">
+          {' '}
+          {field(
+            'rate',
+            'Ставка %',
+            String(debt?.rate || '0').replace('.', ','),
+          )}
+          {pick('ratePeriod', 'Период ставки', debt?.ratePeriod || 'year', [
+            ['year', 'Годовая'],
+            ['month', 'Месячная'],
+          ])}
+          <label className="field">
+            Правило обязательного платежа
+            <Select
+              name="minimumMode"
+              aria-label="Правило обязательного платежа"
+              value={mode}
+              onChange={(e) => Mode(e.target.value)}
+            >
+              <option value="none">Без регулярного платежа</option>
+              <option value="fixed">Фиксированная сумма</option>
+              <option value="percent">Процент от общей задолженности</option>
+            </Select>
+          </label>
+          {mode !== 'none' ? (
+            <label className="field">
+              {mode === 'percent'
+                ? 'Платёж, % от задолженности'
+                : 'Платёж, в валюте долга'}
+              <Input
+                name="minimum"
+                aria-label="Размер платежа по правилу"
+                defaultValue={String(debt?.minimum || '0').replace('.', ',')}
+                required
+                decimal={mode === 'percent' ? 'percent' : 'money'}
+                minValue={0}
+                maxValue={mode === 'percent' ? 100 : undefined}
+              />
+            </label>
+          ) : (
+            <input type="hidden" name="minimum" value="0" />
+          )}
+          {field(
+            'due',
+            'Ближайшая дата платежа',
+            debt?.due || '',
+            'date',
+            false,
+          )}
+          {mode !== 'none' ? (
+            field(
+              'paymentDay',
+              'День платежа',
+              debt?.paymentDay || '1',
+              'number',
+            )
+          ) : (
+            <input
+              type="hidden"
+              name="paymentDay"
+              value={debt?.paymentDay || '1'}
+            />
+          )}
+          {type === 'card' &&
+            field('limit', 'Кредитный лимит', String((debt?.limit || 0) / 100))}
+        </div>
+        <p className="small-note">
+          Правило даёт подсказку. Фактический обязательный платёж подтверждается
+          по выписке.
+        </p>
+      </details>
+      <details className="finance-disclosure">
+        <summary>Дополнительно: оформление и примечание</summary>
+        <div className="finance-fields">
+          {' '}
+          {pick(
+            'color',
+            'Цвет',
+            debt?.color || colors[0],
+            colors.map((c, i) => [
+              c,
+              ['Индиго', 'Голубой', 'Зелёный', 'Янтарный', 'Розовый', 'Серый'][
+                i
+              ],
+            ]),
+          )}
+          {pick(
+            'icon',
+            'Значок',
+            debt?.icon || '💳',
+            icons.map((c) => [c, c]),
+          )}
+          {field('note', 'Примечание', debt?.note || '', 'text', false)}
+        </div>
+      </details>
       <div className="form-actions">
         <button className="primary-btn">
           {debt ? 'Сохранить долг' : 'Создать долг'}

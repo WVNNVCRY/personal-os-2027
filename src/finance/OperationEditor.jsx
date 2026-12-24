@@ -36,7 +36,7 @@ function initial(previous, accountId) {
   return {
     type: previous?.type || 'expense',
     date: previous?.date || today(),
-    title: previous?.title || 'Операция',
+    title: previous?.title || '',
     amount: previous
       ? String(
           (previous.amount *
@@ -76,13 +76,19 @@ export default function OperationEditor({
     [checked, Checked] = useState(false),
     [error, E] = useState(''),
     [generation, Generation] = useState(0);
+  const [more, More] = useState(!!previous);
   const visiblePreview = previewState === state ? preview : null;
   const checkPreview = (data) => {
     try {
       P(
         operationPreview(
           state,
-          saveOperation(state, data, previous?.id, previous),
+          saveOperation(
+            state,
+            { ...data, title: data.title?.trim() || labels[data.type] },
+            previous?.id,
+            previous,
+          ),
         ),
       );
       PS(state);
@@ -145,7 +151,18 @@ export default function OperationEditor({
       >
         {Object.entries(labels)
           .filter(
-            ([k]) => k !== 'adjustment' || previous?.type === 'adjustment',
+            ([k]) =>
+              previous ||
+              lockedType === k ||
+              [
+                'income',
+                'expense',
+                'refund',
+                'transfer',
+                'purchase',
+                'creditRefund',
+                'repayment',
+              ].includes(k),
           )
           .map(([key, label]) => (
             <option
@@ -161,7 +178,10 @@ export default function OperationEditor({
   );
   const save = async (data) => {
     E('');
-    const result = await onSave(data);
+    const result = await onSave({
+      ...data,
+      title: data.title?.trim() || labels[data.type],
+    });
     if (result && !previous) {
       F({ ...initial(undefined, accountId), type: currentType });
       P(null);
@@ -249,11 +269,32 @@ export default function OperationEditor({
   const input = (name, label, type = 'text') => (
     <label className="field">
       {label}
+      {name === 'amount' &&
+      (debtTypes.includes(currentType) ? debt?.currency : source?.currency)
+        ? ` · ${debtTypes.includes(currentType) ? debt.currency : source.currency}`
+        : ''}
       <Input
         name={name}
         aria-label={label}
         type={type}
-        required
+        required={name !== 'title'}
+        decimal={
+          ['amount', 'received', 'openingInterest', 'openingFees'].includes(
+            name,
+          )
+            ? 'money'
+            : undefined
+        }
+        minValue={
+          name === 'amount' && currentType === 'opening'
+            ? undefined
+            : ['amount', 'received', 'openingInterest', 'openingFees'].includes(
+                  name,
+                )
+              ? 0
+              : undefined
+        }
+        placeholder={name === 'title' ? 'Необязательно' : undefined}
         value={values[name]}
         max={
           name === 'date'
@@ -314,11 +355,7 @@ export default function OperationEditor({
           lockedType ? lockedType : previous ? 'journal-edit' : 'operations'
         }
       />
-      <p className="small-note">
-        Суммы — в валюте выбранного счёта или долга. Прошлая дата сама по себе
-        не загружает исторический курс; при необходимости сначала задайте ручной
-        курс.
-      </p>
+
       {operationTypeReason(state, currentType, previous) && (
         <p className="hint-box">
           {operationTypeReason(state, currentType, previous)}
@@ -330,7 +367,6 @@ export default function OperationEditor({
             <div className="finance-fields">
               {typePicker}
               {input('date', 'Дата', 'date')}
-              {input('title', 'Описание')}
               {input('amount', 'Сумма')}
               {accountTypes.includes(currentType) &&
                 picker('account', 'Счёт', eligibleAccounts, !!accountId)}
@@ -352,6 +388,8 @@ export default function OperationEditor({
                 onChange={(e) => update('category', e.target.value)}
               />
               {currentType === 'transfer' &&
+                source?.currency !==
+                  state.accounts.find((a) => a.id === values.to)?.currency &&
                 input('received', 'Получено при переводе')}
               {currentType === 'adjustment' && (
                 <label className="field">
@@ -378,31 +416,45 @@ export default function OperationEditor({
                 ? 'Основной долг указан в поле «Сумма». Начальные проценты и комиссии учитываются отдельно, без нового расхода.'
                 : `Валюта суммы: ${debtTypes.includes(currentType) ? debt?.currency || 'выберите долг' : source?.currency || 'выберите счёт'}`}
             </p>
-            {currentType === 'transfer' && (
-              <button
-                type="button"
-                className="secondary-btn"
-                onClick={() => {
-                  try {
-                    update(
-                      'received',
-                      (
-                        transferQuote(
-                          state,
-                          values.account,
-                          values.to,
-                          minor(values.amount),
-                        ) / 100
-                      ).toFixed(2),
-                    );
-                  } catch (e) {
-                    E(e.message);
-                  }
-                }}
-              >
-                Подставить сумму по курсу
-              </button>
-            )}
+            <details
+              className="finance-disclosure"
+              open={more}
+              onToggle={(e) => More(e.currentTarget.open)}
+            >
+              <summary>Дополнительно</summary>
+              <div className="finance-fields">{input('title', 'Описание')}</div>
+              <p className="small-note">
+                Прошлая дата не загружает исторический курс. Для другой оценки
+                сначала задайте ручной курс в настройках финансов.
+              </p>
+            </details>
+            {currentType === 'transfer' &&
+              source?.currency !==
+                state.accounts.find((a) => a.id === values.to)?.currency && (
+                <button
+                  type="button"
+                  className="secondary-btn"
+                  onClick={() => {
+                    try {
+                      update(
+                        'received',
+                        (
+                          transferQuote(
+                            state,
+                            values.account,
+                            values.to,
+                            minor(values.amount),
+                          ) / 100
+                        ).toFixed(2),
+                      );
+                    } catch (e) {
+                      E(e.message);
+                    }
+                  }}
+                >
+                  Подставить сумму по курсу
+                </button>
+              )}
             {error && (
               <p role="alert" className="hint-box">
                 {error}

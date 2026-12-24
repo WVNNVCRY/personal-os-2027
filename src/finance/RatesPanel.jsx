@@ -161,7 +161,8 @@ export default function RatesPanel({ state, onChange, status }) {
                 1 {code}, RUB
                 <Input
                   name={code}
-                  inputMode="decimal"
+                  decimal="rate"
+                  minValue={0}
                   required
                   defaultValue={
                     (state.fx?.manual || current)?.quotesRub[code] || ''
@@ -206,7 +207,8 @@ export default function RatesPanel({ state, onChange, status }) {
               <Input
                 name="rub"
                 required
-                inputMode="decimal"
+                decimal="rate"
+                minValue={0}
                 placeholder="Рубли"
               />
             </label>

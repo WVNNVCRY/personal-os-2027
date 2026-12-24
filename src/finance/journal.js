@@ -12,6 +12,17 @@ export const emptyFilters = () => ({
   to: '',
   search: '',
 });
+export function monthFilters(date = new Date(), offset = 0) {
+  const year = date.getFullYear(),
+    month = date.getMonth() + offset;
+  const format = (d) =>
+    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return {
+    ...emptyFilters(),
+    from: format(new Date(year, month, 1)),
+    to: format(new Date(year, month + 1, 0)),
+  };
+}
 const normalize = (text) =>
   String(text ?? '')
     .toLocaleLowerCase('ru')

@@ -1,3 +1,4 @@
+import { decimalText } from '../components/decimal.js';
 import {
   add,
   balances,
@@ -61,12 +62,12 @@ export function saveDebt(state, fields, debtId) {
     (old.currency !== fields.currency || old.type !== fields.type)
   )
     throw Error('Тип и валюта закреплены историей');
-  const rate = String(fields.rate || '0');
+  const rate = decimalText(fields.rate || '0');
   percentage(10000, rate);
   const mode = fields.minimumMode || 'none';
   if (!['none', 'fixed', 'percent'].includes(mode))
     throw Error('Выберите правило платежа');
-  const min = String(fields.minimum || '0');
+  const min = decimalText(fields.minimum || '0');
   if (
     (mode === 'fixed' && minor(min) < 0) ||
     (mode === 'percent' && (Number(min) < 0 || Number(min) > 100))

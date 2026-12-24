@@ -1,3 +1,4 @@
+import { decimalText } from '../components/decimal.js';
 import { divideDecimal } from './rates.js';
 export const empty = () => ({
   version: 3,
@@ -12,7 +13,7 @@ export const empty = () => ({
 });
 export const id = () => crypto.randomUUID();
 export function minor(value) {
-  value = String(value).trim().replace(',', '.');
+  value = decimalText(value);
   if (!/^-?\d+(\.\d{1,2})?$/.test(String(value)))
     throw Error('Введите сумму с точностью до копейки / цента');
   const [a, b = ''] = String(value).replace('-', '').split('.');
@@ -598,7 +599,7 @@ export function revise(state, operationId, changes) {
 }
 
 export function percentage(amount, value) {
-  const rate = String(value);
+  const rate = decimalText(value);
   if (!/^\d+(\.\d{1,4})?$/.test(rate)) throw Error('Некорректный процент');
   const [whole, fraction = ''] = rate.split('.'),
     scale = 10n ** BigInt(fraction.length) * 100n;

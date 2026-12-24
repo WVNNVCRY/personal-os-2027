@@ -1,5 +1,12 @@
 import { test, expect } from './fixtures';
-import { choose } from './helpers';
+import {
+  choose,
+  fill,
+  reveal,
+  newAccount,
+  newOperation,
+  financeSection,
+} from './helpers';
 import { mkdirSync } from 'node:fs';
 const metric = (page, name) =>
   page
@@ -17,10 +24,11 @@ async function close(page) {
     .click();
 }
 async function account(page, balance = '10000') {
+  await newAccount(page);
   const f = page.locator('#account-create-form');
-  await f.getByLabel('Название', { exact: true }).fill('Основной');
-  await f.getByLabel('Начальный остаток').fill(balance);
-  await f.getByLabel('Дата остатка').fill('2026-01-01');
+  await fill(page, f.getByLabel('Название', { exact: true }), 'Основной');
+  await fill(page, f.getByLabel('Начальный остаток'), balance);
+  await fill(page, f.getByLabel('Дата остатка'), '2026-01-01');
   await f.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(
     page.getByRole('article', { name: 'Счёт Основной' }),
@@ -37,21 +45,22 @@ async function create(
     currency = 'RUB',
   } = {},
 ) {
+  await financeSection(page, 'Долги и кредитки');
   await page
     .getByRole('button', { name: 'Добавить долг', exact: true })
     .click();
   const d = page.getByRole('dialog');
-  await d.getByLabel('Название', { exact: true }).fill(name);
+  await fill(page, d.getByLabel('Название', { exact: true }), name);
   await choose(page, d.getByRole('combobox', { name: 'Тип долга' }), type);
   await choose(
     page,
     d.getByRole('combobox', { name: 'Валюта', exact: true }),
     currency,
   );
-  await d.getByLabel('Основной долг', { exact: true }).fill(balance);
-  await d.getByLabel('Начальные проценты').fill(interest);
-  await d.getByLabel('Начальные комиссии').fill(fees);
-  await d.getByLabel('Дата остатка').fill('2026-01-01');
+  await fill(page, d.getByLabel('Основной долг', { exact: true }), balance);
+  await fill(page, d.getByLabel('Начальные проценты'), interest);
+  await fill(page, d.getByLabel('Начальные комиссии'), fees);
+  await fill(page, d.getByLabel('Дата остатка'), '2026-01-01');
   await d.getByRole('button', { name: 'Создать долг', exact: true }).click();
   await expect(d.getByRole('status')).toContainText('Долг сохранён');
   return d;
@@ -59,7 +68,7 @@ async function create(
 async function operation(page, label, amount) {
   const d = page.getByRole('dialog');
   await d.getByRole('button', { name: label, exact: true }).click();
-  await d.getByLabel('Сумма', { exact: true }).fill(amount);
+  await fill(page, d.getByLabel('Сумма', { exact: true }), amount);
   await d.getByRole('button', { name: 'Сохранить операцию долга' }).click();
   await expect(d.getByRole('status')).toContainText('Операция сохранена');
 }
@@ -71,8 +80,9 @@ async function pay(page, amount, cash) {
     d.getByRole('combobox', { name: 'Счёт списания' }),
     'Основной · RUB',
   );
-  await d.getByLabel(/Сумма погашения,/).fill(amount);
-  if (cash) await d.getByLabel('Списываемая сумма', { exact: true }).fill(cash);
+  await fill(page, d.getByLabel(/Сумма погашения,/), amount);
+  if (cash)
+    await fill(page, d.getByLabel('Списываемая сумма', { exact: true }), cash);
   await d.getByRole('button', { name: 'Сохранить погашение' }).click();
   await expect(d.getByRole('status')).toContainText('Погашение сохранено');
 }
@@ -110,13 +120,15 @@ test('card actions distinguish purchase, refund, expense and cash; loans have no
   await d
     .getByRole('button', { name: 'Возврат на кредитку', exact: true })
     .click();
-  await d.getByLabel('Сумма', { exact: true }).fill('81');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '81');
   await d.getByRole('button', { name: 'Сохранить операцию долга' }).click();
   await expect(d.getByRole('alert')).toContainText('превышает основной долг');
   await expect(d.getByLabel('Сумма', { exact: true })).toHaveValue('81');
   await d.getByRole('button', { name: 'Назад', exact: true }).click();
   await close(page);
   await account(page, '100');
+  await financeSection(page, 'Долги и кредитки');
+  await financeSection(page, 'Долги и кредитки');
   await page
     .getByRole('button', { name: 'Открыть долг Кредитка', exact: true })
     .click();
@@ -159,9 +171,9 @@ test('initial components and their preview remain neutral, contextual help retai
   await d
     .getByRole('button', { name: 'Исправить начальный остаток', exact: true })
     .click();
-  await d.getByLabel('Основной долг', { exact: true }).fill('900');
-  await d.getByLabel('Начальные проценты').fill('20');
-  await d.getByLabel('Начальные комиссии').fill('3');
+  await fill(page, d.getByLabel('Основной долг', { exact: true }), '900');
+  await fill(page, d.getByLabel('Начальные проценты'), '20');
+  await fill(page, d.getByLabel('Начальные комиссии'), '3');
   await expect(d.getByText(/Предварительный текущий долг/)).toContainText(
     '923,00',
   );
@@ -191,8 +203,8 @@ test('initial components and their preview remain neutral, contextual help retai
   await d
     .getByRole('button', { name: 'Исправить начальный остаток', exact: true })
     .click();
-  await d.getByLabel('Начальные проценты').fill('0');
-  await d.getByLabel('Начальные комиссии').fill('0');
+  await fill(page, d.getByLabel('Начальные проценты'), '0');
+  await fill(page, d.getByLabel('Начальные комиссии'), '0');
   await expect(d.getByText(/уже внесённые погашения/)).toBeVisible();
   await d
     .getByRole('button', { name: 'Исправить начальный долг', exact: true })
@@ -234,9 +246,9 @@ test('statement edits, linked-period guards, archive confirmation and deletion r
   await d
     .getByRole('button', { name: 'Подтвердить платёж', exact: true })
     .click();
-  await d.getByLabel('Начало периода').fill('2026-01-01');
-  await d.getByLabel('Дата платежа', { exact: true }).fill('2027-01-01');
-  await d.getByLabel('Сумма по выписке').fill('125');
+  await fill(page, d.getByLabel('Начало периода'), '2026-01-01');
+  await fill(page, d.getByLabel('Дата платежа', { exact: true }), '2027-01-01');
+  await fill(page, d.getByLabel('Сумма по выписке'), '125');
   await d.getByRole('button', { name: 'Подтвердить обязательство' }).click();
   await expect(d.getByRole('status')).toContainText(
     'Обязательство подтверждено',
@@ -256,7 +268,7 @@ test('statement edits, linked-period guards, archive confirmation and deletion r
     d.getByRole('button', { name: 'Удалить период', exact: true }),
   ).toBeDisabled();
   await d.getByRole('button', { name: 'Изменить период' }).click();
-  await d.getByLabel('Сумма по выписке').fill('100');
+  await fill(page, d.getByLabel('Сумма по выписке'), '100');
   await d.getByRole('button', { name: 'Подтвердить обязательство' }).click();
   await expect(d.getByRole('status')).toContainText(
     'Обязательство подтверждено',
@@ -306,6 +318,7 @@ test('foreign repayment history shows signed debt, all components, source cash a
   page,
 }) => {
   await open(page);
+  await financeSection(page, 'Настройки финансов');
   await choose(
     page,
     page.getByRole('combobox', { name: 'Режим курсов' }),
@@ -317,8 +330,8 @@ test('foreign repayment history shows signed debt, all components, source cash a
       exact: true,
     }),
   });
-  await f.getByLabel('1 USD, RUB').fill('90');
-  await f.getByLabel('1 EUR, RUB').fill('100');
+  await fill(page, f.getByLabel('1 USD, RUB'), '90');
+  await fill(page, f.getByLabel('1 EUR, RUB'), '100');
   await f.getByRole('button', { name: 'Сохранить курсы', exact: true }).click();
   await account(page);
   const d = await create(page, {
@@ -335,8 +348,10 @@ test('foreign repayment history shows signed debt, all components, source cash a
     '-555,00 ₽',
   );
   await close(page);
-  await f.getByLabel('1 USD, RUB').fill('100');
+  await financeSection(page, 'Настройки финансов');
+  await fill(page, f.getByLabel('1 USD, RUB'), '100');
   await f.getByRole('button', { name: 'Сохранить курсы', exact: true }).click();
+  await financeSection(page, 'Долги и кредитки');
   await page
     .getByRole('button', { name: 'Открыть долг Кредитка', exact: true })
     .click();
@@ -347,7 +362,7 @@ test('foreign repayment history shows signed debt, all components, source cash a
   await expect(row).toContainText('540,00');
   await expect(row).toContainText('Основной 2,00');
   await row.getByRole('button', { name: 'Изменить', exact: true }).click();
-  await d.getByLabel('Описание').fill('Уточнённое погашение');
+  await fill(page, d.getByLabel('Описание'), 'Уточнённое погашение');
   await d.getByRole('button', { name: 'Сохранить погашение' }).click();
   await expect(d.getByRole('status')).toContainText('Погашение сохранено');
   await d.getByRole('button', { name: 'История', exact: true }).click();
@@ -387,7 +402,7 @@ for (const theme of ['dark', 'light'])
     await d
       .getByRole('button', { name: 'Начислить проценты', exact: true })
       .click();
-    await d.getByLabel('Сумма', { exact: true }).fill('7');
+    await fill(page, d.getByLabel('Сумма', { exact: true }), '7');
     await d
       .getByRole('button', { name: 'Как пользоваться этим действием' })
       .click();
@@ -450,8 +465,8 @@ test('failed debt write keeps its values and a double retry creates one factual 
   await d
     .getByRole('button', { name: 'Начислить комиссию', exact: true })
     .click();
-  await d.getByLabel('Сумма', { exact: true }).fill('7');
-  await d.getByLabel('Описание').fill('Проверка записи долга');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '7');
+  await fill(page, d.getByLabel('Описание'), 'Проверка записи долга');
   await page.evaluate(() => {
     const original = IDBObjectStore.prototype.put;
     window.restoreDebtPut = () => (IDBObjectStore.prototype.put = original);

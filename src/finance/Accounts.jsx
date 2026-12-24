@@ -106,28 +106,11 @@ export function AccountForm({ account, apply, close, state, onSaved }) {
             </>
           )}
         </label>
-        <label className="field">
-          Тип счёта
-          <Select
-            name="type"
-            aria-label="Тип счёта"
-            defaultValue={account?.type || accountTypes[0]}
-          >
-            {accountTypes.map((t) => (
-              <option key={t}>{t}</option>
-            ))}
-          </Select>
-        </label>
         {!account && (
           <>
             <label className="field">
               Начальный остаток
-              <Input
-                name="balance"
-                required
-                defaultValue="0"
-                inputMode="decimal"
-              />
+              <Input name="balance" required defaultValue="0" decimal="money" />
             </label>
             <label className="field">
               Дата остатка
@@ -135,50 +118,10 @@ export function AccountForm({ account, apply, close, state, onSaved }) {
             </label>
           </>
         )}
-        <label className="field">
-          Цвет
-          <Select
-            name="color"
-            aria-label="Цвет"
-            defaultValue={account?.color || colors[0]}
-          >
-            {colors.map((c, i) => (
-              <option value={c} key={c}>
-                {
-                  [
-                    'Индиго',
-                    'Голубой',
-                    'Зелёный',
-                    'Янтарный',
-                    'Розовый',
-                    'Серый',
-                  ][i]
-                }
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="field">
-          Значок
-          <Select
-            name="icon"
-            aria-label="Значок"
-            defaultValue={account?.icon || icons[0]}
-          >
-            {icons.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
-          </Select>
-        </label>
-        <label className="field">
-          Примечание
-          <Input name="note" defaultValue={account?.note} />
-        </label>
       </div>
       {!account && (
         <p className="muted">
-          Начальный остаток не является доходом. Для USD и EUR сначала сохраните
-          курсы валют.
+          Начальный остаток — деньги, которые уже есть на счёте. Это не доход.
         </p>
       )}
       {duplicate && (
@@ -187,14 +130,71 @@ export function AccountForm({ account, apply, close, state, onSaved }) {
           дубликат; сохранение разрешено.
         </p>
       )}
-      <label className="account-checkbox">
-        <input
-          type="checkbox"
-          name="allowNegative"
-          defaultChecked={account ? account.allowNegative !== false : false}
-        />{' '}
-        Разрешить отрицательный баланс
-      </label>
+      <details className="finance-disclosure" open={account ? true : undefined}>
+        <summary>Дополнительно: тип и оформление</summary>
+        <div className="finance-fields">
+          {' '}
+          <label className="field">
+            Тип счёта
+            <Select
+              name="type"
+              aria-label="Тип счёта"
+              defaultValue={account?.type || accountTypes[0]}
+            >
+              {accountTypes.map((t) => (
+                <option key={t}>{t}</option>
+              ))}
+            </Select>
+          </label>
+          <label className="field">
+            Цвет
+            <Select
+              name="color"
+              aria-label="Цвет"
+              defaultValue={account?.color || colors[0]}
+            >
+              {colors.map((c, i) => (
+                <option value={c} key={c}>
+                  {
+                    [
+                      'Индиго',
+                      'Голубой',
+                      'Зелёный',
+                      'Янтарный',
+                      'Розовый',
+                      'Серый',
+                    ][i]
+                  }
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="field">
+            Значок
+            <Select
+              name="icon"
+              aria-label="Значок"
+              defaultValue={account?.icon || icons[0]}
+            >
+              {icons.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </Select>
+          </label>
+          <label className="field">
+            Примечание
+            <Input name="note" defaultValue={account?.note} />
+          </label>
+        </div>{' '}
+        <label className="account-checkbox">
+          <input
+            type="checkbox"
+            name="allowNegative"
+            defaultChecked={account ? account.allowNegative !== false : false}
+          />{' '}
+          Разрешить отрицательный баланс
+        </label>
+      </details>
       <div className="form-actions">
         <button className="primary-btn" disabled={busy}>
           {account ? 'Сохранить счёт' : 'Создать'}
@@ -810,6 +810,7 @@ export function AccountMaintenance({
             Новый начальный остаток
             <Input
               name="balance"
+              decimal="money"
               required
               defaultValue={
                 ((s.operations.find(
@@ -899,7 +900,7 @@ export function AccountMaintenance({
             required
             value={actual}
             onChange={(e) => A(e.target.value)}
-            inputMode="decimal"
+            decimal="money"
           />
         </label>
         <label className="field">

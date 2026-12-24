@@ -40,6 +40,7 @@ export default function Select({
   const current = value === undefined ? internal : String(value);
   const selected = options.findIndex((option) => option.value === current);
   const [open, setOpen] = useState(false);
+  const [invalid, Invalid] = useState(false);
   const [active, setActive] = useState(0);
   const [position, setPosition] = useState(null);
   const trigger = useRef(null),
@@ -52,6 +53,7 @@ export default function Select({
     const form = native.current?.form;
     const reset = () => {
       setInternal(initial);
+      Invalid(false);
       setOpen(false);
     };
     form?.addEventListener('reset', reset);
@@ -99,6 +101,7 @@ export default function Select({
         ?.scrollIntoView({ block: 'nearest' });
   }, [active, open]);
   const choose = (index) => {
+    Invalid(false);
     const option = options[index];
     if (!option || option.disabled) return;
     if (value === undefined) setInternal(option.value);
@@ -187,8 +190,19 @@ export default function Select({
         }}
         onInvalid={(event) => {
           event.preventDefault();
-          trigger.current?.focus();
-          show();
+          for (
+            let parent = trigger.current?.parentElement;
+            parent;
+            parent = parent.parentElement
+          )
+            if (parent.tagName === 'DETAILS') parent.open = true;
+          if (
+            native.current?.form?.querySelector(':invalid') === native.current
+          ) {
+            Invalid(true);
+            trigger.current?.focus();
+            show();
+          }
         }}
       >
         {children}
@@ -206,9 +220,22 @@ export default function Select({
         aria-controls={open ? listId : undefined}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
         aria-required={required || undefined}
+        aria-invalid={invalid || undefined}
+        aria-describedby={
+          invalid ? `${listId}-error` : aria['aria-describedby']
+        }
         disabled={disabled}
         onKeyDown={keydown}
-        onClick={() => (open ? setOpen(false) : show())}
+        onPointerDown={(event) => {
+          // Focus after click: blur validation may otherwise move this button
+          // between pointer-down and pointer-up and swallow the first click.
+          if (event.button === 0) event.preventDefault();
+        }}
+        onClick={() => {
+          trigger.current?.focus({ preventScroll: true });
+          if (open) setOpen(false);
+          else show();
+        }}
       >
         <span
           className={`ui-select-value ${current === '' ? 'is-placeholder' : ''}`}
@@ -221,6 +248,11 @@ export default function Select({
           className="ui-select-chevron"
         />
       </button>
+      {invalid && (
+        <small id={`${listId}-error`} className="field-error" role="alert">
+          Выберите значение из списка.
+        </small>
+      )}
       {open &&
         position &&
         createPortal(

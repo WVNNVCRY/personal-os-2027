@@ -1,5 +1,12 @@
 import { test, expect } from './fixtures';
-import { choose } from './helpers';
+import {
+  choose,
+  fill,
+  reveal,
+  newAccount,
+  newOperation,
+  financeSection,
+} from './helpers';
 import { mkdirSync } from 'node:fs';
 const form = (page, name) =>
   page
@@ -17,15 +24,16 @@ async function open(page) {
   await page.getByRole('button', { name: 'Финансы', exact: true }).click();
 }
 async function account(page, name, balance = '10000', currency = 'RUB') {
+  await newAccount(page);
   const f = form(page, 'Добавить счёт');
-  await f.getByLabel('Название', { exact: true }).fill(name);
+  await fill(page, f.getByLabel('Название', { exact: true }), name);
   await choose(
     page,
     f.getByRole('combobox', { name: 'Валюта', exact: true }),
     currency,
   );
-  await f.getByLabel('Начальный остаток').fill(balance);
-  await f.getByLabel('Дата остатка').fill('2026-01-01');
+  await fill(page, f.getByLabel('Начальный остаток'), balance);
+  await fill(page, f.getByLabel('Дата остатка'), '2026-01-01');
   await f.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(accountRow(page, name)).toBeVisible();
 }
@@ -77,11 +85,11 @@ test('account actions lock intent, explain unavailable actions, refund reduces e
   await expect(
     d.getByRole('combobox', { name: 'Счёт', exact: true }),
   ).toBeDisabled();
-  await d.getByLabel('Сумма', { exact: true }).fill('0');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '0');
   await d.getByRole('button', { name: 'Сохранить операцию' }).click();
   await expect(d.getByRole('alert')).toContainText('больше нуля');
-  await d.getByLabel('Сумма', { exact: true }).fill('250');
-  await d.getByLabel('Описание').fill('Тест покупки');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '250');
+  await fill(page, d.getByLabel('Описание'), 'Тест покупки');
   await d
     .getByRole('button', { name: 'Как пользоваться этим действием' })
     .click();
@@ -103,7 +111,7 @@ test('account actions lock intent, explain unavailable actions, refund reduces e
   await d.getByRole('button', { name: 'Сохранить операцию' }).click();
   await saved(page);
   await d.getByRole('button', { name: 'Возврат покупки', exact: true }).click();
-  await d.getByLabel('Сумма', { exact: true }).fill('50');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '50');
   await d.getByRole('button', { name: 'Сохранить операцию' }).click();
   await saved(page);
   await expect(stat(page, 'Доходы за всё время')).toHaveText('0,00 ₽');
@@ -122,26 +130,27 @@ test('incoming foreign transfer history shows actual receiving currency; editing
   page,
 }) => {
   await open(page);
+  await financeSection(page, 'Настройки финансов');
   await choose(
     page,
     page.getByRole('combobox', { name: 'Режим курсов' }),
     'Вручную',
   );
   const q = form(page, 'Ручные курсы к RUB');
-  await q.getByLabel('1 USD, RUB').fill('90');
-  await q.getByLabel('1 EUR, RUB').fill('100');
+  await fill(page, q.getByLabel('1 USD, RUB'), '90');
+  await fill(page, q.getByLabel('1 EUR, RUB'), '100');
   await q.getByRole('button', { name: 'Сохранить курсы', exact: true }).click();
   await account(page, 'Доллары', '100', 'USD');
   await account(page, 'Рубли', '0');
   let d = await details(page, 'Доллары');
   await d.getByRole('button', { name: 'Перевести', exact: true }).click();
-  await d.getByLabel('Сумма', { exact: true }).fill('10');
+  await fill(page, d.getByLabel('Сумма', { exact: true }), '10');
   await choose(
     page,
     d.getByRole('combobox', { name: 'Счёт назначения' }),
     'Рубли · RUB',
   );
-  await d.getByLabel('Получено при переводе').fill('890');
+  await fill(page, d.getByLabel('Получено при переводе'), '890');
   await d.getByRole('button', { name: 'Сохранить операцию' }).click();
   await saved(page);
   await close(page);
@@ -169,34 +178,36 @@ test('repayment from account uses common fees-first form and statement without d
 }) => {
   await open(page);
   await account(page, 'Основной');
+  await financeSection(page, 'Долги и кредитки');
   await page
     .getByRole('button', { name: 'Добавить долг', exact: true })
     .click();
   let d = page.getByRole('dialog');
-  await d.getByLabel('Название', { exact: true }).fill('Кредитка');
-  await d.getByLabel('Основной долг', { exact: true }).fill('1000');
-  await d.getByLabel('Дата остатка').fill('2026-01-01');
+  await fill(page, d.getByLabel('Название', { exact: true }), 'Кредитка');
+  await fill(page, d.getByLabel('Основной долг', { exact: true }), '1000');
+  await fill(page, d.getByLabel('Дата остатка'), '2026-01-01');
   await d.getByRole('button', { name: 'Создать долг', exact: true }).click();
   for (const [label, amount] of [
     ['Начислить проценты', '20'],
     ['Начислить комиссию', '5'],
   ]) {
     await d.getByRole('button', { name: label, exact: true }).click();
-    await d.getByLabel('Сумма', { exact: true }).fill(amount);
+    await fill(page, d.getByLabel('Сумма', { exact: true }), amount);
     await d.getByRole('button', { name: 'Сохранить операцию долга' }).click();
     await expect(d.getByRole('status')).toContainText('Операция сохранена');
   }
   await d
     .getByRole('button', { name: 'Подтвердить платёж', exact: true })
     .click();
-  await d.getByLabel('Начало периода').fill('2026-01-01');
-  await d.getByLabel('Дата платежа', { exact: true }).fill('2027-01-01');
-  await d.getByLabel('Сумма по выписке').fill('125');
+  await fill(page, d.getByLabel('Начало периода'), '2026-01-01');
+  await fill(page, d.getByLabel('Дата платежа', { exact: true }), '2027-01-01');
+  await fill(page, d.getByLabel('Сумма по выписке'), '125');
   await d.getByRole('button', { name: 'Подтвердить обязательство' }).click();
   await expect(d.getByRole('status')).toContainText(
     'Обязательство подтверждено',
   );
   await close(page);
+  await financeSection(page, 'Счета');
   d = await details(page, 'Основной');
   await d.getByRole('button', { name: 'Погасить долг', exact: true }).click();
   await choose(
@@ -207,7 +218,11 @@ test('repayment from account uses common fees-first form and statement without d
   await expect(
     d.getByRole('combobox', { name: 'Счёт списания' }),
   ).toBeDisabled();
-  await d.getByLabel('Сумма погашения, RUB', { exact: true }).fill('125');
+  await fill(
+    page,
+    d.getByLabel('Сумма погашения, RUB', { exact: true }),
+    '125',
+  );
   await expect(d.getByLabel('Комиссии', { exact: true })).toHaveValue('5');
   await expect(d.getByLabel('Проценты', { exact: true })).toHaveValue('20');
   await expect(d.getByLabel('Основной долг', { exact: true })).toHaveValue(
@@ -289,7 +304,7 @@ for (const theme of ['dark', 'light'])
     await d
       .getByRole('button', { name: 'Сверить остаток', exact: true })
       .click();
-    await d.getByLabel('Фактический остаток').fill('9999');
+    await fill(page, d.getByLabel('Фактический остаток'), '9999');
     await d
       .getByRole('button', { name: 'Как пользоваться этим действием' })
       .click();

@@ -1,5 +1,13 @@
 import { test, expect } from './fixtures';
-import { choose } from './helpers';
+import {
+  choose,
+  fill,
+  reveal,
+  newAccount,
+  newOperation,
+  financeSection,
+  allJournal,
+} from './helpers';
 import { mkdirSync } from 'node:fs';
 const stat = (p, name) =>
   p
@@ -14,16 +22,18 @@ const row = (p, title) =>
 async function setup(p) {
   await p.goto('./');
   await p.getByRole('button', { name: 'Финансы', exact: true }).click();
+  await newAccount(p);
   const a = p.locator('#account-create-form');
-  await a.getByLabel('Название', { exact: true }).fill('Основной');
-  await a.getByLabel('Начальный остаток').fill('1000');
-  await a.getByLabel('Дата остатка').fill('2026-01-01');
+  await fill(p, a.getByLabel('Название', { exact: true }), 'Основной');
+  await fill(p, a.getByLabel('Начальный остаток'), '1000');
+  await fill(p, a.getByLabel('Дата остатка'), '2026-01-01');
   await a.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(stat(p, 'Активы')).toHaveText('1 000,00 ₽');
+  await newOperation(p);
   const f = p.locator('#operation-form');
-  await f.getByLabel('Описание').fill('Покупка');
-  await f.getByLabel('Дата', { exact: true }).fill('2026-01-02');
-  await f.getByLabel('Сумма', { exact: true }).fill('10');
+  await fill(p, f.getByLabel('Описание'), 'Покупка');
+  await fill(p, f.getByLabel('Дата', { exact: true }), '2026-01-02');
+  await fill(p, f.getByLabel('Сумма', { exact: true }), '10');
   await choose(
     p,
     f.getByRole('combobox', { name: 'Счёт', exact: true }),
@@ -60,7 +70,11 @@ for (const theme of ['dark', 'light'])
       }
     }
     const j = p.locator('#finance-journal');
-    await j.getByRole('textbox', { name: 'Поиск по журналу' }).fill('ПОКУПКА');
+    await fill(
+      p,
+      j.getByRole('textbox', { name: 'Поиск по журналу' }),
+      'ПОКУПКА',
+    );
     const opener = row(p, 'Покупка').getByRole('button', {
       name: 'Изменить',
       exact: true,
@@ -71,19 +85,19 @@ for (const theme of ['dark', 'light'])
       review = d.getByRole('complementary', { name: 'Результат пересчёта' });
     // The review becomes a live status after successful validation.
     await expect(original).toContainText('10,00');
-    await d.getByLabel('Сумма', { exact: true }).fill('20');
+    await fill(p, d.getByLabel('Сумма', { exact: true }), '20');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
     await expect(d.getByRole('status')).toContainText('990,00');
     await expect(d.getByRole('status')).toContainText('980,00');
     await expect(stat(p, 'Активы')).toHaveText('990,00 ₽');
     await expect(original).toContainText('10,00');
-    await d.getByLabel('Сумма', { exact: true }).fill('5000');
+    await fill(p, d.getByLabel('Сумма', { exact: true }), '5000');
     await expect(d.getByRole('status')).toHaveCount(0);
     await expect(review).toContainText('Проверьте пересчёт ещё раз');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
     await expect(d.getByRole('alert')).toContainText('Недостаточно средств');
     await expect(d.getByRole('status')).toHaveCount(0);
-    await d.getByLabel('Сумма', { exact: true }).fill('20');
+    await fill(p, d.getByLabel('Сумма', { exact: true }), '20');
     await p.emulateMedia({ reducedMotion: 'reduce' });
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
     await expect(d.getByRole('status')).toHaveCSS('animation-name', 'none');
@@ -107,7 +121,7 @@ for (const theme of ['dark', 'light'])
     await expect(opener).toBeFocused();
     await expect(stat(p, 'Активы')).toHaveText('990,00 ₽');
     await opener.click();
-    await d.getByLabel('Сумма', { exact: true }).fill('20');
+    await fill(p, d.getByLabel('Сумма', { exact: true }), '20');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).focus();
     await p.keyboard.press('Enter');
     await expect(d.getByRole('status')).toContainText('980,00');
@@ -127,11 +141,12 @@ for (const theme of ['dark', 'light'])
     await context.setOffline(true);
     await p.reload();
     await p.getByRole('button', { name: 'Финансы', exact: true }).click();
+    await allJournal(p);
     await expect(stat(p, 'Активы')).toHaveText('980,00 ₽');
     await row(p, 'Покупка')
       .getByRole('button', { name: 'Изменить', exact: true })
       .click();
-    await d.getByLabel('Сумма', { exact: true }).fill('30');
+    await fill(p, d.getByLabel('Сумма', { exact: true }), '30');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
     await expect(d.getByRole('status')).toContainText('970,00');
     await d
@@ -144,15 +159,17 @@ test('repayment review validates splits, clears stale quotes and keeps principal
   page: p,
 }) => {
   await setup(p);
+  await financeSection(p, 'Долги и кредитки');
   await p.getByRole('button', { name: 'Добавить долг', exact: true }).click();
   let d = p.getByRole('dialog');
-  await d.getByLabel('Название', { exact: true }).fill('Кредитка');
-  await d.getByLabel('Основной долг', { exact: true }).fill('100');
-  await d.getByLabel('Дата остатка').fill('2026-01-01');
-  await d.getByLabel('Кредитный лимит').fill('200');
+  await fill(p, d.getByLabel('Название', { exact: true }), 'Кредитка');
+  await fill(p, d.getByLabel('Основной долг', { exact: true }), '100');
+  await fill(p, d.getByLabel('Дата остатка'), '2026-01-01');
+  await fill(p, d.getByLabel('Кредитный лимит'), '200');
   await d.getByRole('button', { name: 'Создать долг', exact: true }).click();
   await expect(d.getByRole('status')).toContainText('Долг сохранён');
   await d.getByRole('button', { name: 'Закрыть окно' }).click();
+  await newOperation(p);
   const f = p.locator('#operation-form');
   await choose(
     p,
@@ -170,7 +187,7 @@ test('repayment review validates splits, clears stale quotes and keeps principal
     r.getByRole('combobox', { name: 'Счёт списания' }),
     'Основной · RUB',
   );
-  await r.getByLabel('Сумма погашения, RUB', { exact: true }).fill('20');
+  await fill(p, r.getByLabel('Сумма погашения, RUB', { exact: true }), '20');
   await r
     .getByRole('button', { name: 'Сохранить погашение', exact: true })
     .click();
@@ -179,16 +196,16 @@ test('repayment review validates splits, clears stale quotes and keeps principal
     .getByRole('button', { name: 'Изменить', exact: true })
     .click();
   d = p.getByRole('dialog', { name: 'Изменить операцию' });
-  await d.getByLabel('Сумма погашения, RUB', { exact: true }).fill('30');
+  await fill(p, d.getByLabel('Сумма погашения, RUB', { exact: true }), '30');
   await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
   await expect(d.getByRole('status')).toContainText('960,00');
   await expect(stat(p, 'Активы')).toHaveText('970,00 ₽');
   await expect(stat(p, 'Долги')).toHaveText('80,00 ₽');
-  await d.getByLabel('Основной долг', { exact: true }).fill('31');
+  await fill(p, d.getByLabel('Основной долг', { exact: true }), '31');
   await expect(d.getByRole('status')).toHaveCount(0);
   await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
   await expect(d.getByRole('alert')).toBeVisible();
-  await d.getByLabel('Основной долг', { exact: true }).fill('30');
+  await fill(p, d.getByLabel('Основной долг', { exact: true }), '30');
   await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
   await expect(d.getByRole('status')).toContainText('70,00');
   await d
@@ -208,17 +225,18 @@ test('external edits invalidate the displayed calculation and cannot be overwrit
     .getByRole('button', { name: 'Изменить', exact: true })
     .click();
   const d = p.getByRole('dialog', { name: 'Изменить операцию' });
-  await d.getByLabel('Сумма', { exact: true }).fill('20');
+  await fill(p, d.getByLabel('Сумма', { exact: true }), '20');
   await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
   await expect(d.getByRole('status')).toContainText('980,00');
   const other = await context.newPage();
   await other.goto('./');
   await other.getByRole('button', { name: 'Финансы', exact: true }).click();
+  await allJournal(other);
   await row(other, 'Покупка')
     .getByRole('button', { name: 'Изменить', exact: true })
     .click();
   const otherDialog = other.getByRole('dialog', { name: 'Изменить операцию' });
-  await otherDialog.getByLabel('Сумма', { exact: true }).fill('30');
+  await fill(p, otherDialog.getByLabel('Сумма', { exact: true }), '30');
   await otherDialog
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();

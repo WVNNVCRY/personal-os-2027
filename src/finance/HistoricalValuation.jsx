@@ -48,6 +48,8 @@ export default function HistoricalValuation({ state, apply }) {
             RUB за 1 {currency} на дату операции
             <Input
               name="rate"
+              decimal="rate"
+              minValue={0}
               required
               defaultValue={currency === 'RUB' ? '1' : ''}
             />
@@ -57,7 +59,7 @@ export default function HistoricalValuation({ state, apply }) {
             cashCurrency !== 'RUB' && (
               <label className="field">
                 RUB за 1 {cashCurrency} при списании
-                <Input name="cashRate" required />
+                <Input name="cashRate" decimal="rate" minValue={0} required />
               </label>
             )}
         </div>

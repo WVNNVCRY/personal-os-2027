@@ -1,6 +1,13 @@
 import { test, expect } from './fixtures';
 import { mkdirSync } from 'node:fs';
-import { choose } from './helpers';
+import {
+  choose,
+  fill,
+  reveal,
+  newAccount,
+  newOperation,
+  financeSection,
+} from './helpers';
 const form = (page, heading) =>
   page
     .locator('form')
@@ -17,12 +24,16 @@ test('custom select supports keyboard, Escape, outside click, form values and re
   page,
 }) => {
   await finance(page);
+  await newAccount(page);
   const account = form(page, 'Добавить счёт');
   const combo = account.getByRole('combobox', {
     name: 'Тип счёта',
     exact: true,
   });
   await expect(page.locator('select:visible')).toHaveCount(0);
+  await account
+    .getByText('Дополнительно: тип и оформление', { exact: true })
+    .click();
   await combo.focus();
   await combo.press('ArrowDown');
   await expect(page.getByRole('listbox')).toBeVisible();
@@ -36,18 +47,26 @@ test('custom select supports keyboard, Escape, outside click, form values and re
   await expect(combo).toHaveText('Наличные');
   await expect(combo).toBeFocused();
   await combo.click();
-  await page.getByRole('heading', { name: 'Финансы 2.0' }).click();
+  await account.getByRole('heading', { name: 'Добавить счёт' }).click();
   await expect(page.getByRole('listbox')).toHaveCount(0);
   await choose(
     page,
     account.getByRole('combobox', { name: 'Валюта', exact: true }),
     'RUB',
   );
-  await account.getByLabel('Название', { exact: true }).fill('Cash test');
+  await fill(
+    page,
+    account.getByLabel('Название', { exact: true }),
+    'Cash test',
+  );
   await account.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(
     page.getByRole('article', { name: 'Счёт Cash test' }),
   ).toBeVisible();
+  await newAccount(page);
+  await account
+    .getByText('Дополнительно: тип и оформление', { exact: true })
+    .click();
   await expect(combo).toHaveText('Дебетовая карта');
 });
 
@@ -114,12 +133,17 @@ for (const theme of ['dark', 'light']) {
     await page.evaluate(() => window.scrollTo(0, 0));
     mkdirSync('.artifacts', { recursive: true });
     await page.screenshot({ path: `.artifacts/controls-${theme}.png` });
+    await financeSection(page, 'Долги и кредитки');
     await page
       .getByRole('button', { name: 'Добавить долг', exact: true })
       .click();
     const mode = form(page, 'Добавить долг').getByRole('combobox', {
       name: 'Правило обязательного платежа',
     });
+    await page
+      .getByRole('dialog')
+      .getByText('Условия: ставка, лимит и платёж', { exact: true })
+      .click();
     await mode.click();
     await expect(
       page.getByRole('option', {
@@ -148,9 +172,11 @@ test('custom lists work inside dialogs and controlled sections', async ({
     dialog.getByRole('combobox', { name: 'Приоритет', exact: true }),
     'Высокий',
   );
-  await dialog
-    .getByLabel('Название задачи', { exact: true })
-    .fill('UI test task');
+  await fill(
+    page,
+    dialog.getByLabel('Название задачи', { exact: true }),
+    'UI test task',
+  );
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByText('UI test task', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Английский', exact: true }).click();

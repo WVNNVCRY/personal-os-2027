@@ -15,7 +15,7 @@ import Categories from './Categories.jsx';
 import Journal from './Journal.jsx';
 import EntityContext from './EntityContext.jsx';
 import OperationEditor from './OperationEditor.jsx';
-import { emptyFilters } from './journal';
+import { emptyFilters, monthFilters } from './journal';
 import { saveOperation, deleteOperation, operationPreview } from './operations';
 import { archiveAccount, deleteAccount, accountActionReason } from './accounts';
 import { balances, currentTotals, safeDifference } from './core';
@@ -39,13 +39,36 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
     [accountWindow, SetAccountWindow] = useState(null),
     [editWindow, EditWindow] = useState(null),
     [deleteWindow, DeleteWindow] = useState(null),
-    [rootFilters, RootFilters] = useState(emptyFilters),
+    [rootFilters, RootFilters] = useState(monthFilters),
+    [tab, Tab] = useState(() => {
+      try {
+        const saved = sessionStorage.getItem('finance-tab');
+        return [
+          'journal',
+          'accounts',
+          'debts',
+          'overview',
+          'settings',
+        ].includes(saved)
+          ? saved
+          : 'journal';
+      } catch {
+        return 'journal';
+      }
+    }),
+    [createAccount, CreateAccount] = useState(false),
+    [createOperation, CreateOperation] = useState(false),
     [accountFilters, AccountFilters] = useState(emptyFilters),
     [rootNotice, RN] = useState(''),
     [accountNotice, AN] = useState(''),
     [debtModalOpen, DebtModalOpen] = useState(false),
     [categoryModalOpen, CategoryModalOpen] = useState(false),
     [newType, NewType] = useState('expense');
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('finance-tab', tab);
+    } catch {}
+  }, [tab]);
   const saving = useRef(false),
     editOpener = useRef(null),
     deleteOpener = useRef(null);
@@ -181,7 +204,7 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
       <div className="page-heading">
         <div>
           <h1>Финансы 2.0</h1>
-          <p>RUB · локальная база · журнал как источник истины</p>
+          <p>Записывайте покупки, следите за счетами и платежами</p>
         </div>
         <HelpButton />
       </div>
@@ -203,93 +226,226 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
         !debtModalOpen &&
         !categoryModalOpen &&
         !editWindow &&
-        !deleteWindow && (
+        !deleteWindow &&
+        !createAccount &&
+        !createOperation && (
           <div role="alert" className="hint-box">
             {error}
           </div>
         )}
-      <div className="finance-summary">
+      <nav className="finance-tabs" aria-label="Разделы финансов">
         {[
-          ['Активы', assets],
-          ['Долги', liabilities],
-          ['Чистый капитал', net],
-          ['Доходы за всё время', b.income],
-          ['Расходы за всё время', b.expense],
-          ['Денежный поток за всё время', b.cashflow],
-          ['Корректировки остатков', b.adjustments],
-          ['Обязательства до 30 дней', planned.unvalued ? null : planned.total],
-          [
-            'После этих обязательств',
-            planned.unvalued ? null : safeDifference(assets, planned.total),
-          ],
-        ].map(([k, v]) => (
-          <div key={k}>
-            <small>{k}</small>
-            <strong>{display(v)}</strong>
-          </div>
+          ['journal', 'Журнал'],
+          ['accounts', 'Счета'],
+          ['debts', 'Долги и кредитки'],
+          ['overview', 'Обзор'],
+          ['settings', 'Настройки финансов'],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            className={tab === key ? 'primary-btn' : 'secondary-btn'}
+            aria-current={tab === key ? 'page' : undefined}
+            onClick={() => {
+              Tab(key);
+              E('');
+            }}
+          >
+            {label}
+          </button>
         ))}
-      </div>
-      <HistoricalValuation state={s} apply={apply} />
-      {b.unvalued > 0 && (
+      </nav>
+      {(b.unvalued > 0 || s.pending.length > 0) && tab !== 'settings' && (
         <p className="hint-box">
-          Исторические итоги частичные: {b.unvalued} записей без оценки в RUB.
+          Итоги могут быть неполными: есть старые записи для сверки.{' '}
+          <button className="text-btn" onClick={() => Tab('settings')}>
+            Открыть сверку
+          </button>
         </p>
       )}
-      {s.pending.length > 0 && (
-        <div className="panel">
-          <h3>Миграция: требуется сверка ({s.pending.length})</h3>
-          <p>
-            Старые записи сохранены без изменений. В них нет связей со счетами и
-            распределения погашений. Они не включены в новые расчёты. Внесите
-            подтверждённые операции вручную; исходные записи остаются в
-            резервной копии.
-          </p>
-          <details>
-            <summary>Исходные записи</summary>
-            <pre>{JSON.stringify(s.pending, null, 2)}</pre>
-          </details>
+      <section hidden={tab !== 'overview'} aria-label="Обзор финансов">
+        <div className="finance-summary">
+          {[
+            ['Активы', assets],
+            ['Долги', liabilities],
+            ['Чистый капитал', net],
+            ['Доходы за всё время', b.income],
+            ['Расходы за всё время', b.expense],
+            ['Денежный поток за всё время', b.cashflow],
+            ['Корректировки остатков', b.adjustments],
+            [
+              'Обязательства до 30 дней',
+              planned.unvalued ? null : planned.total,
+            ],
+            [
+              'После этих обязательств',
+              planned.unvalued ? null : safeDifference(assets, planned.total),
+            ],
+          ].map(([k, v]) => (
+            <div key={k}>
+              <small>{k}</small>
+              <strong>{display(v)}</strong>
+            </div>
+          ))}
         </div>
-      )}
-      <div className="two-col">
+      </section>
+      <section hidden={tab !== 'settings'} aria-label="Настройки финансов">
         <RatesPanel state={s} onChange={onChange} status={rateStatus} />
-        <AccountForm state={s} apply={apply} />
-      </div>
-      <Accounts
-        state={s}
-        apply={apply}
-        hidden={hidden}
-        busy={busy}
-        onOpen={openAccount}
-      />
-      <Debts state={s} onChange={onChange} onDialogChange={DebtModalOpen} />
-      <Categories
-        state={s}
-        apply={apply}
-        busy={busy}
-        error={error}
-        clearError={() => E('')}
-        onDialogChange={CategoryModalOpen}
-      />
-      <div
-        hidden={
-          !!accountWindow || !!editWindow || !!deleteWindow || categoryModalOpen
-        }
-      >
-        <OperationEditor
+        <HistoricalValuation state={s} apply={apply} />
+        {b.unvalued > 0 && (
+          <p className="hint-box">
+            Исторические итоги частичные: {b.unvalued} записей без оценки в RUB.
+          </p>
+        )}
+        {s.pending.length > 0 && (
+          <div className="panel">
+            <h3>Миграция: требуется сверка ({s.pending.length})</h3>
+            <p>
+              Старые записи сохранены без изменений. В них нет связей со счетами
+              и распределения погашений. Они не включены в новые расчёты.
+              Внесите подтверждённые операции вручную; исходные записи остаются
+              в резервной копии.
+            </p>
+            <details>
+              <summary>Исходные записи</summary>
+              <pre>{JSON.stringify(s.pending, null, 2)}</pre>
+            </details>
+          </div>
+        )}
+        <Categories
           state={s}
-          type={newType}
-          onTypeChange={NewType}
+          apply={apply}
           busy={busy}
-          onSave={async (fields) => {
-            if (await apply((x) => saveOperation(x, fields))) {
-              RN('Операция сохранена. Фильтры могут скрывать новую запись.');
-              return true;
-            }
-            return false;
-          }}
+          error={error}
+          clearError={() => E('')}
+          onDialogChange={CategoryModalOpen}
         />
-      </div>
-      {journal('root')}
+      </section>
+      <section hidden={tab !== 'accounts'} aria-label="Счета">
+        <button
+          className="primary-btn finance-add"
+          onClick={() => {
+            E('');
+            CreateAccount(true);
+          }}
+        >
+          Добавить счёт
+        </button>
+        <Accounts
+          state={s}
+          apply={apply}
+          hidden={hidden}
+          busy={busy}
+          onOpen={openAccount}
+        />
+      </section>
+      <section hidden={tab !== 'debts'} aria-label="Долги и кредитки">
+        <Debts state={s} onChange={onChange} onDialogChange={DebtModalOpen} />
+      </section>
+      <section hidden={tab !== 'journal'} aria-label="Журнал финансов">
+        <div className="finance-daily-heading">
+          <div>
+            <h2>Журнал</h2>
+            <p className="small-note">
+              Расходы, поступления и переводы — в одном месте.
+            </p>
+          </div>
+          <button
+            className="primary-btn"
+            onClick={() => {
+              E('');
+              NewType('expense');
+              CreateOperation(true);
+            }}
+          >
+            Добавить операцию
+          </button>
+        </div>
+        {!s.accounts.some((a) => !a.archived) && (
+          <div className="hint-box">
+            <p>Для начала добавьте счёт с текущим остатком. Это не доход.</p>
+            <button
+              className="secondary-btn"
+              onClick={() => {
+                Tab('accounts');
+                CreateAccount(true);
+              }}
+            >
+              Создать первый счёт
+            </button>
+          </div>
+        )}
+        {journal('root')}
+      </section>
+      {createAccount && (
+        <FinanceDialog
+          title="Новый счёт"
+          className="entity-dialog"
+          busy={busy}
+          onClose={() => {
+            if (!saving.current) {
+              CreateAccount(false);
+              E('');
+            }
+          }}
+        >
+          {error && (
+            <p className="hint-box" role="alert">
+              {error}
+            </p>
+          )}
+          <AccountForm
+            state={s}
+            apply={apply}
+            close={() => {
+              CreateAccount(false);
+              E('');
+            }}
+            onSaved={() => {
+              CreateAccount(false);
+              Tab('accounts');
+            }}
+          />
+        </FinanceDialog>
+      )}
+      {createOperation && (
+        <FinanceDialog
+          title="Добавить операцию"
+          className="entity-dialog"
+          busy={busy}
+          onClose={() => {
+            if (!saving.current) {
+              CreateOperation(false);
+              E('');
+            }
+          }}
+        >
+          {error && (
+            <p className="hint-box" role="alert">
+              {error}
+            </p>
+          )}
+          <OperationEditor
+            state={s}
+            hidden={hidden}
+            type={newType}
+            onTypeChange={NewType}
+            busy={busy}
+            onCancel={() => {
+              CreateOperation(false);
+              E('');
+            }}
+            onSave={async (fields) => {
+              if (await apply((x) => saveOperation(x, fields))) {
+                RN('Операция сохранена. Фильтры могут скрывать новую запись.');
+                CreateOperation(false);
+                return true;
+              }
+              return false;
+            }}
+          />
+        </FinanceDialog>
+      )}
       {accountWindow && (
         <FinanceDialog
           className="entity-dialog"

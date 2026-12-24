@@ -221,6 +221,7 @@ test('old records migrate once without fake exercise details or dates; deleting 
   d = p.getByRole('dialog');
   await d.getByRole('button', { name: 'Удалить', exact: true }).click();
   await d.getByRole('button', { name: 'Подтвердить удаление' }).click();
+  await expect(row(p, 'Бег')).toHaveCount(0);
   await p.reload();
   await expect(row(p, 'Бег')).toHaveCount(0);
   await expect(row(p, 'Уточнённая силовая')).toBeVisible();

@@ -1,5 +1,12 @@
 import { test, expect } from './fixtures';
-import { choose } from './helpers';
+import {
+  choose,
+  fill,
+  reveal,
+  newAccount,
+  newOperation,
+  financeSection,
+} from './helpers';
 import { mkdirSync } from 'node:fs';
 const PRIMARY = 'https://open.er-api.com/v6/latest/USD';
 const BACKUP = 'https://www.cbr-xml-daily.ru/daily_json.js';
@@ -24,6 +31,7 @@ const metric = (page, name) =>
 async function finance(page) {
   await page.goto('./');
   await page.getByRole('button', { name: 'Финансы', exact: true }).click();
+  await financeSection(page, 'Настройки финансов');
   await expect(
     page.getByRole('heading', { name: 'Курсы валют', exact: true }),
   ).toBeVisible();
@@ -57,30 +65,34 @@ test('loads RUB quotes automatically, caches them on reload and works fully offl
   await expect(usd(page)).toHaveText('100,00 RUB');
   await expect(eur(page)).toHaveText('125,00 RUB');
   await page.reload();
+  await financeSection(page, 'Настройки финансов');
   await expect(usd(page)).toHaveText('100,00 RUB');
   expect(requests).toBe(1);
   await readyWorker(page);
   await context.setOffline(true);
   await page.reload();
+  await financeSection(page, 'Настройки финансов');
   await expect(usd(page)).toHaveText('100,00 RUB');
   await expect(page.getByText('Офлайн', { exact: true })).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Обновить курсы', exact: true }),
   ).toBeDisabled();
+  await financeSection(page, 'Настройки финансов');
   await choose(
     page,
     page.getByRole('combobox', { name: 'Режим курсов' }),
     'Вручную',
   );
   const manual = form(page, 'Ручные курсы к RUB');
-  await manual.getByLabel('1 USD, RUB').fill('80');
-  await manual.getByLabel('1 EUR, RUB').fill('96');
+  await fill(page, manual.getByLabel('1 USD, RUB'), '80');
+  await fill(page, manual.getByLabel('1 EUR, RUB'), '96');
   await manual
     .getByRole('button', { name: 'Сохранить курсы', exact: true })
     .click();
   await expect(usd(page)).toHaveText('80,00 RUB');
   await expect(eur(page)).toHaveText('96,00 RUB');
   await page.reload();
+  await financeSection(page, 'Настройки финансов');
   await expect(usd(page)).toHaveText('80,00 RUB');
   expect(requests).toBe(1);
   await context.setOffline(false);
@@ -161,26 +173,27 @@ test('manual RUB mode is validated, persists, and supports other currencies', as
   page,
 }) => {
   await finance(page);
+  await financeSection(page, 'Настройки финансов');
   await choose(
     page,
     page.getByRole('combobox', { name: 'Режим курсов' }),
     'Вручную',
   );
   const manual = form(page, 'Ручные курсы к RUB');
-  await manual.getByLabel('1 USD, RUB').fill('0');
-  await manual.getByLabel('1 EUR, RUB').fill('110');
+  await fill(page, manual.getByLabel('1 USD, RUB'), '0');
+  await fill(page, manual.getByLabel('1 EUR, RUB'), '110');
   await manual
     .getByRole('button', { name: 'Сохранить курсы', exact: true })
     .click();
   await expect(page.getByRole('status')).toContainText('больше нуля');
-  await manual.getByLabel('1 USD, RUB').fill('100');
+  await fill(page, manual.getByLabel('1 USD, RUB'), '100');
   await manual
     .getByRole('button', { name: 'Сохранить курсы', exact: true })
     .click();
   await expect(eur(page)).toHaveText('110,00 RUB');
   await page.getByText('Другие валюты — ручной ввод', { exact: true }).click();
-  await page.getByLabel('Код валюты', { exact: true }).fill('GBP');
-  await page.getByLabel('RUB за 1 единицу', { exact: true }).fill('150');
+  await fill(page, page.getByLabel('Код валюты', { exact: true }), 'GBP');
+  await fill(page, page.getByLabel('RUB за 1 единицу', { exact: true }), '150');
   await page
     .getByRole('button', { name: 'Сохранить другую валюту', exact: true })
     .click();
@@ -188,6 +201,7 @@ test('manual RUB mode is validated, persists, and supports other currencies', as
     page.getByText('1 GBP = 150,00 RUB', { exact: true }),
   ).toBeVisible();
   await page.reload();
+  await financeSection(page, 'Настройки финансов');
   await expect(usd(page)).toHaveText('100,00 RUB');
   await expect(page.getByRole('combobox', { name: 'Режим курсов' })).toHaveText(
     'Вручную',
@@ -204,28 +218,35 @@ test('refresh revalues balances but preserves old expenses and description-only 
   );
   await finance(page);
   await expect(usd(page)).toHaveText('100,00 RUB');
+  await newAccount(page);
   const account = form(page, 'Добавить счёт');
-  await account.getByLabel('Название', { exact: true }).fill('FX account');
+  await fill(
+    page,
+    account.getByLabel('Название', { exact: true }),
+    'FX account',
+  );
   await choose(
     page,
     account.getByRole('combobox', { name: 'Валюта', exact: true }),
     'EUR',
   );
-  await account.getByLabel('Начальный остаток').fill('100');
+  await fill(page, account.getByLabel('Начальный остаток'), '100');
   await account.getByRole('button', { name: 'Создать', exact: true }).click();
   await expect(metric(page, 'Активы')).toHaveText('12 500,00 ₽');
+  await newOperation(page);
   const operation = form(page, 'Новая операция');
   await choose(
     page,
     operation.getByRole('combobox', { name: 'Счёт', exact: true }),
     'FX account · EUR',
   );
-  await operation.getByLabel('Описание').fill('Historical FX expense');
-  await operation.getByLabel('Сумма', { exact: true }).fill('10');
+  await fill(page, operation.getByLabel('Описание'), 'Historical FX expense');
+  await fill(page, operation.getByLabel('Сумма', { exact: true }), '10');
   await operation
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
   await expect(metric(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
+  await financeSection(page, 'Настройки финансов');
   version = 1;
   await page.clock.install();
   await page.clock.fastForward(61000);
@@ -235,6 +256,7 @@ test('refresh revalues balances but preserves old expenses and description-only 
   await expect(eur(page)).toHaveText('120,00 RUB');
   await expect(metric(page, 'Активы')).toHaveText('10 800,00 ₽');
   await expect(metric(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
+  await financeSection(page, 'Журнал');
   const row = page.getByRole('row').filter({
     has: page.getByRole('cell', {
       name: 'Historical FX expense',
@@ -243,7 +265,7 @@ test('refresh revalues balances but preserves old expenses and description-only 
   });
   await row.getByRole('button', { name: 'Изменить', exact: true }).click();
   const edit = form(page, 'Редактировать операцию');
-  await edit.getByLabel('Описание').fill('Updated note');
+  await fill(page, edit.getByLabel('Описание'), 'Updated note');
   await edit
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();

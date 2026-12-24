@@ -1,3 +1,4 @@
+import { financeSection } from './helpers';
 import { test, expect } from './fixtures';
 import { readFileSync, mkdirSync } from 'node:fs';
 
@@ -124,6 +125,7 @@ test('reset requires confirmation; cancel and Escape preserve all records', asyn
   await expect(dialog).toHaveCount(0);
   await showFinance(page);
   await expect(assets(page)).toHaveText('Нужен курс');
+  await financeSection(page, 'Настройки финансов');
   await expect(
     page.getByText('Миграция: требуется сверка (1)', { exact: true }),
   ).toBeVisible();
@@ -195,7 +197,10 @@ test('confirmed reset clears every section, survives reload and refreshes other 
   await showFinance(page);
   await expect(assets(page)).toHaveText('0,00 ₽');
   await expect(page.getByRole('heading', { name: /Миграция/ })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Обзор', exact: true }).click();
+  await page
+    .getByRole('complementary')
+    .getByRole('button', { name: 'Обзор', exact: true })
+    .click();
   await expect(page.locator('.hero-progress > div')).toHaveAttribute(
     'style',
     'width: 0%;',

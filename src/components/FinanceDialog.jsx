@@ -148,6 +148,13 @@ export default function FinanceDialog({
         aria-labelledby={titleId}
         aria-busy={busy}
         onKeyDown={keydown}
+        onPointerDownCapture={(e) => {
+          // Finish summary clicks before blur feedback can move the disclosure.
+          if (e.button === 0 && e.target.closest('summary')) e.preventDefault();
+        }}
+        onClickCapture={(e) => {
+          e.target.closest('summary')?.focus({ preventScroll: true });
+        }}
       >
         <div className="modal-head">
           <div className="finance-dialog-title">

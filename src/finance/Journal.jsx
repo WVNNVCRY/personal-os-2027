@@ -2,7 +2,12 @@ import React, { useState } from 'react';
 import Input from '../components/Input';
 import Select from '../components/Select';
 import { HelpLink } from './FinanceHelp.jsx';
-import { queryJournal, emptyFilters, filterError } from './journal';
+import {
+  queryJournal,
+  emptyFilters,
+  monthFilters,
+  filterError,
+} from './journal';
 import { journalEntry } from './accounts';
 import { operationLabels } from './operation-labels';
 const money = (n, c = 'RUB') =>
@@ -20,7 +25,18 @@ export default function Journal({
   hidden,
   notice,
 }) {
-  const [page, P] = useState(1);
+  const [page, P] = useState(1),
+    [detailed, Detailed] = useState(false);
+  const thisMonth = monthFilters(),
+    lastMonth = monthFilters(new Date(), -1);
+  const period =
+    filters.from === thisMonth.from && filters.to === thisMonth.to
+      ? 'month'
+      : filters.from === lastMonth.from && filters.to === lastMonth.to
+        ? 'last'
+        : !filters.from && !filters.to
+          ? 'all'
+          : 'custom';
   const results = queryJournal(state, filters, accountId),
     size = 50,
     pages = Math.max(1, Math.ceil(results.length / size)),
@@ -59,84 +75,134 @@ export default function Journal({
           {notice}
         </p>
       )}
-      <p className="small-note">
-        Фильтры меняют список, а не общие остатки и аналитику. Переводы
-        сохраняются одной операцией.
-      </p>
-      <div className="journal-filters">
-        {pick(
-          'account',
-          'Счёт в журнале',
-          state.accounts.map((a) => [
-            a.id,
-            `${a.name} · ${a.currency}${a.archived ? ' (архив)' : ''}`,
-          ]),
-          !!accountId,
-        )}
-        {pick(
-          'debt',
-          'Долг в журнале',
-          state.debts.map((d) => [
-            d.id,
-            `${d.name} · ${d.currency}${d.archived ? ' (архив)' : ''}`,
-          ]),
-        )}
-        {pick('type', 'Тип в журнале', Object.entries(operationLabels))}
-        {pick('category', 'Категория в журнале', [
-          ['__none', 'Без категории'],
-          ...state.categories.map((c) => [
-            c.id,
-            c.name + (c.archived ? ' (архив)' : ''),
-          ]),
-        ])}
-        {pick(
-          'currency',
-          'Валюта в журнале',
-          [
-            ...new Set(
-              [...state.accounts, ...state.debts].map((x) => x.currency),
-            ),
-          ]
-            .sort()
-            .map((c) => [c, c]),
-        )}
+      <div className="journal-quick-filters">
         <label className="field">
-          С даты
-          <Input
-            type="date"
-            aria-label="С даты"
-            value={filters.from}
-            onChange={(e) => change('from', e.target.value)}
-          />
+          Период
+          <Select
+            aria-label="Период журнала"
+            value={period}
+            onChange={(e) => {
+              P(1);
+              const dates =
+                e.target.value === 'month'
+                  ? thisMonth
+                  : e.target.value === 'last'
+                    ? lastMonth
+                    : emptyFilters();
+              if (e.target.value !== 'custom')
+                setFilters({ ...filters, from: dates.from, to: dates.to });
+            }}
+          >
+            <option value="month">Этот месяц</option>
+            <option value="last">Прошлый месяц</option>
+            <option value="all">Всё время</option>
+            {period === 'custom' && <option value="custom">Свой период</option>}
+          </Select>
         </label>
         <label className="field">
-          По дату
+          Поиск
           <Input
-            type="date"
-            aria-label="По дату"
-            value={filters.to}
-            onChange={(e) => change('to', e.target.value)}
+            aria-label="Поиск по журналу"
+            placeholder="Покупка, счёт или категория"
+            value={filters.search}
+            onChange={(e) => change('search', e.target.value)}
           />
         </label>
       </div>
-      <div className="journal-search">
-        <Input
-          aria-label="Поиск по журналу"
-          placeholder="Описание, дата, счёт, долг или категория"
-          value={filters.search}
-          onChange={(e) => change('search', e.target.value)}
-        />
-        <button
-          className="secondary-btn"
-          type="button"
-          onClick={() => {
-            P(1);
-            setFilters(emptyFilters());
-          }}
-        >
-          Сбросить фильтры
-        </button>
-      </div>
+      <details className="finance-disclosure">
+        <summary>
+          Фильтры
+          {[
+            filters.account,
+            filters.debt,
+            filters.type,
+            filters.category,
+            filters.currency,
+          ].filter(Boolean).length
+            ? ` · ${[filters.account, filters.debt, filters.type, filters.category, filters.currency].filter(Boolean).length}`
+            : ''}
+        </summary>
+        <p className="small-note">
+          Фильтры меняют список, а не остатки. Все условия применяются
+          одновременно.
+        </p>
+        <div className="journal-filters">
+          {pick(
+            'account',
+            'Счёт в журнале',
+            state.accounts.map((a) => [
+              a.id,
+              `${a.name} · ${a.currency}${a.archived ? ' (архив)' : ''}`,
+            ]),
+            !!accountId,
+          )}
+          {pick(
+            'debt',
+            'Долг в журнале',
+            state.debts.map((d) => [
+              d.id,
+              `${d.name} · ${d.currency}${d.archived ? ' (архив)' : ''}`,
+            ]),
+          )}
+          {pick('type', 'Тип в журнале', Object.entries(operationLabels))}
+          {pick('category', 'Категория в журнале', [
+            ['__none', 'Без категории'],
+            ...state.categories.map((c) => [
+              c.id,
+              c.name + (c.archived ? ' (архив)' : ''),
+            ]),
+          ])}
+          {pick(
+            'currency',
+            'Валюта в журнале',
+            [
+              ...new Set(
+                [...state.accounts, ...state.debts].map((x) => x.currency),
+              ),
+            ]
+              .sort()
+              .map((c) => [c, c]),
+          )}
+          <label className="field">
+            С даты
+            <Input
+              type="date"
+              aria-label="С даты"
+              value={filters.from}
+              onChange={(e) => change('from', e.target.value)}
+            />
+          </label>
+          <label className="field">
+            По дату
+            <Input
+              type="date"
+              aria-label="По дату"
+              value={filters.to}
+              onChange={(e) => change('to', e.target.value)}
+            />
+          </label>
+        </div>
+        <div className="journal-search">
+          <button
+            className="secondary-btn"
+            type="button"
+            onClick={() => {
+              P(1);
+              setFilters(emptyFilters());
+            }}
+          >
+            Сбросить фильтры
+          </button>
+        </div>
+      </details>
+      <label className="account-checkbox">
+        <input
+          type="checkbox"
+          checked={detailed}
+          onChange={(e) => Detailed(e.target.checked)}
+        />{' '}
+        Подробный вид: типы, курсы и распределение
+      </label>
       {filterError(filters) && (
         <p role="alert" className="hint-box">
           {filterError(filters)}
@@ -153,10 +219,10 @@ export default function Journal({
           <tr>
             <th>Дата</th>
             <th>Описание</th>
-            <th>Тип</th>
+            <th hidden={!detailed}>Тип</th>
             <th>Категория</th>
             <th>Сумма и направление</th>
-            <th>RUB на дату записи</th>
+            <th hidden={!detailed}>RUB на дату записи</th>
             <th>Действия</th>
           </tr>
         </thead>
@@ -167,7 +233,7 @@ export default function Journal({
               <tr key={o.id}>
                 <td>{o.date}</td>
                 <td>{o.title}</td>
-                <td>{operationLabels[o.type]}</td>
+                <td hidden={!detailed}>{operationLabels[o.type]}</td>
                 <td>
                   {state.categories.find((c) => c.id === o.category)?.name ||
                     (o.category ? 'Недоступная категория' : 'Без категории')}
@@ -190,7 +256,7 @@ export default function Journal({
                           )}
                     </small>
                   )}
-                  {o.type === 'repayment' && (
+                  {detailed && o.type === 'repayment' && (
                     <small className="journal-counterparty">
                       Списано{' '}
                       {hidden
@@ -224,13 +290,13 @@ export default function Journal({
                     </small>
                   )}
                 </td>
-                <td>
+                <td hidden={!detailed}>
                   {entry.rub === null
                     ? 'Нужен исторический курс'
                     : hidden
                       ? '••••••'
                       : money(entry.rub)}
-                  {o.type === 'repayment' && (
+                  {detailed && o.type === 'repayment' && (
                     <small className="journal-counterparty">
                       Денежный поток:{' '}
                       {o.cashRub === null
