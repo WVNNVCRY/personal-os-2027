@@ -476,7 +476,12 @@ export default function Sports({ state, onChange, error: loadError, onRetry }) {
               <span>
                 <b>{t.title}</b>
                 <small>
-                  {kinds[t.type]} · {t.exercises.length} упражнений
+                  {kinds[t.type]} ·{' '}
+                  {t.type === 'strength'
+                    ? `${t.exercises.length} упражнений`
+                    : t.distanceM
+                      ? `${decimal(t.distanceM / 1000, 3)} км · ${fmtDuration(t.durationSec)}`
+                      : 'Дистанция и время — при заполнении'}
                 </small>
               </span>
               <span>Открыть ›</span>

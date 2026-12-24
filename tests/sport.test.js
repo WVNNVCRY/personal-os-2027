@@ -454,4 +454,8 @@ test('oversized aggregate sports values cannot silently lose integer precision',
     ],
   };
   assert.throws(() => validateSport(tooLarge), /Слишком большой итог/);
+  assert.throws(
+    () => validateSport({ ...s, workouts: [], templates: tooLarge.workouts }),
+    /Слишком большой итог/,
+  );
 });

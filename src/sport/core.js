@@ -158,6 +158,7 @@ export function validateSport(s) {
     items.forEach((w) => validateEntry(w, template));
   }
   summary(s.workouts);
+  summary(s.templates);
   return s;
 }
 const signature = (w) => JSON.stringify(w);
