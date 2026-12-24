@@ -1,5 +1,6 @@
 import { db } from '../finance/store.js';
-import { empty } from '../finance/core.js';
+import { empty, validate, upgradeFinance } from '../finance/core.js';
+import { emptySport, validateSport } from '../sport/core.js';
 
 export const APP_STORAGE_KEY = 'personal-os-2027';
 export function readResetId(raw) {
@@ -13,14 +14,21 @@ export function readResetId(raw) {
 // Only this app's key/database are affected, never localStorage.clear().
 // A storage write failure aborts the financial transaction. If the IndexedDB
 // commit fails afterwards, restore the previous LocalStorage value as well.
-export async function resetLocalData(replacement, storage = localStorage) {
+export async function restoreLocalData(
+  replacement,
+  finance,
+  sport,
+  storage = localStorage,
+) {
+  finance = validate(upgradeFinance(finance));
+  sport = validateSport(sport);
   const serialized = JSON.stringify(replacement);
   const previous = storage.getItem(APP_STORAGE_KEY);
-  const finance = empty();
   let wroteLocal = false;
   try {
-    await db.transaction('rw', db.state, async () => {
+    await db.transaction('rw', db.state, db.sport, async () => {
       await db.state.put({ id: 'main', data: finance });
+      await db.sport.put({ id: 'main', data: sport });
       storage.setItem(APP_STORAGE_KEY, serialized);
       wroteLocal = true;
     });
@@ -32,4 +40,8 @@ export async function resetLocalData(replacement, storage = localStorage) {
     throw error;
   }
   return finance;
+}
+
+export async function resetLocalData(replacement, storage = localStorage) {
+  return restoreLocalData(replacement, empty(), emptySport(), storage);
 }

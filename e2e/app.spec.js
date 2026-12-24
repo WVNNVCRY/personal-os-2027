@@ -123,7 +123,9 @@ test('all sections open without runtime errors; theme persists', async ({
       .click();
     await expect(
       page.getByRole('heading', {
-        name: heading === 'Финансы 2.0' ? heading : heading + '.',
+        name: ['Финансы 2.0', 'Спорт'].includes(heading)
+          ? heading
+          : heading + '.',
         exact: true,
       }),
     ).toBeVisible();

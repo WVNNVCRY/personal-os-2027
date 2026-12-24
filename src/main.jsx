@@ -1,8 +1,17 @@
+import Sports from './sport/Sports.jsx';
+import { emptySport, migrateRuns, validateSport } from './sport/core.js';
+import { initializeSport, sportSnapshot } from './sport/store.js';
+import { liveQuery } from 'dexie';
 import Habits from './habits/Habits';
 import { validateHabits } from './habits/core';
 import useRates from './finance/useRates';
 import ResetDataDialog from './components/ResetDataDialog';
-import { APP_STORAGE_KEY, readResetId, resetLocalData } from './storage/reset';
+import {
+  APP_STORAGE_KEY,
+  readResetId,
+  resetLocalData,
+  restoreLocalData,
+} from './storage/reset';
 import Select from './components/Select';
 import Input from './components/Input';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -204,6 +213,29 @@ function App() {
   });
   const resetVersion = useRef(data.resetId || '');
   const [finance, setFinance] = useState(null);
+  const [sport, setSport] = useState(null);
+  const [sportError, setSportError] = useState('');
+  const openSport = () =>
+    initializeSport(data.runs)
+      .then((x) => {
+        setSport(x);
+        setSportError('');
+      })
+      .catch((e) => setSportError(e.message));
+  useEffect(() => {
+    let subscription;
+    initializeSport(data.runs)
+      .then(() => {
+        subscription = liveQuery(() => sportSnapshot()).subscribe({
+          next: (x) => {
+            if (x) setSport(x);
+          },
+          error: (e) => setSportError(e.message),
+        });
+      })
+      .catch((e) => setSportError(e.message));
+    return () => subscription?.unsubscribe();
+  }, []);
   const rateStatus = useRates(finance, setFinance);
   useEffect(() => {
     initialize(data)
@@ -246,6 +278,8 @@ function App() {
     const clearedFinance = await resetLocalData(cleared);
     resetVersion.current = cleared.resetId;
     setFinance(clearedFinance);
+    setSport(emptySport());
+    setSportError('');
     setData(cleared);
     setModal(null);
     setQuery('');
@@ -275,7 +309,12 @@ function App() {
       const blob = new Blob(
         [
           JSON.stringify(
-            { format: 'personal-os-2', app: data, finance: await snapshot() },
+            {
+              format: 'personal-os-2',
+              app: data,
+              finance: await snapshot(),
+              sport: await initializeSport(data.runs),
+            },
             null,
             2,
           ),
@@ -303,9 +342,19 @@ function App() {
         if (!app || !Array.isArray(app.goals) || !Array.isArray(app.tasks))
           throw Error('Неверный формат резервной копии');
         validateHabits(app.habitTrackers ?? []);
-        if (parsed.finance) setFinance(await mutate(() => parsed.finance));
-        else setFinance(await mutate(() => migrate(app)));
-        setData({ ...initial, ...app, resetId: resetVersion.current });
+        const restoredSport = parsed.sport
+          ? validateSport(parsed.sport)
+          : migrateRuns(app.runs ?? []);
+        const nextApp = { ...initial, ...app, resetId: resetVersion.current };
+        const nextFinance = await restoreLocalData(
+          nextApp,
+          parsed.finance || migrate(app),
+          restoredSport,
+        );
+        setFinance(nextFinance);
+        setSport(restoredSport);
+        setSportError('');
+        setData(nextApp);
         notify('Данные восстановлены');
       } catch (e) {
         notify(e.message);
@@ -328,10 +377,6 @@ function App() {
     (s, x) => s + Number(x.amount || 0),
     0,
   );
-  const avgPace = data.runs.length
-    ? data.runs.reduce((s, r) => s + Number(r.minutes || 0), 0) /
-      data.runs.reduce((s, r) => s + Number(r.km || 0), 0)
-    : 0;
   const completed = data.goals.filter((g) => g.status === 'Выполнено').length;
   const pageTitle = nav.find((n) => n[0] === data.active)?.[1] || 'Обзор';
   return (
@@ -492,7 +537,11 @@ function App() {
                 <Stat
                   icon={Activity}
                   label="Пробежек"
-                  value={data.runs.length}
+                  value={
+                    sport
+                      ? sport.workouts.filter((w) => w.type === 'run').length
+                      : '—'
+                  }
                   note="Записано тренировок"
                   tone="blue"
                 />
@@ -624,7 +673,12 @@ function App() {
             />
           )}
           {data.active === 'sport' && (
-            <Sport data={data} update={update} openModal={setModal} />
+            <Sports
+              state={sport}
+              onChange={setSport}
+              error={sportError}
+              onRetry={openSport}
+            />
           )}
           {data.active === 'english' && <English data={data} update={update} />}
           {data.active === 'reading' && (
@@ -830,146 +884,6 @@ function Saving({ label, target, current }) {
       </div>
     </div>
   );
-}
-function Sport({ data, update, openModal }) {
-  const km = data.runs.reduce((s, r) => s + Number(r.km || 0), 0);
-  return (
-    <>
-      <PageHead
-        eyebrow="PERFORMANCE & HEALTH"
-        title="Спорт"
-        desc="Бег, силовые тренировки и физическая форма."
-        action={
-          <button
-            className="primary-btn"
-            onClick={() => openModal({ type: 'run' })}
-          >
-            <Plus size={16} /> Добавить тренировку
-          </button>
-        }
-      />
-      <div className="stat-grid">
-        <Stat
-          icon={Activity}
-          label="Общий километраж"
-          value={km.toFixed(1) + ' км'}
-          note="По внесённым тренировкам"
-          tone="blue"
-        />
-        <Stat
-          icon={Flag}
-          label="Целевой результат"
-          value="Sub-40"
-          note="10 км быстрее 40 минут"
-          tone="green"
-        />
-        <Stat
-          icon={Dumbbell}
-          label="Силовые"
-          value={data.runs.filter((r) => r.kind === 'Силовая').length}
-          note="Записано занятий"
-          tone="amber"
-        />
-        <Stat
-          icon={TrendingDown}
-          label="Средний темп"
-          value={
-            data.runs.length && avgPace(data.runs)
-              ? `${Math.floor(avgPace(data.runs))}:${String(Math.round((avgPace(data.runs) % 1) * 60)).padStart(2, '0')}`
-              : '—'
-          }
-          note="Минут на километр"
-          tone="red"
-        />
-      </div>
-      <div className="panel table-panel">
-        <div className="panel-head">
-          <div>
-            <h3>Дневник тренировок</h3>
-            <p>Фиксируй дистанцию, время и тип нагрузки</p>
-          </div>
-        </div>
-        {data.runs.length === 0 ? (
-          <Empty
-            icon={Activity}
-            title="Тренировок пока нет"
-            text="Добавь первую пробежку или силовую тренировку. История будет храниться локально."
-          />
-        ) : (
-          <table>
-            <thead>
-              <tr>
-                <th>Дата</th>
-                <th>Тип</th>
-                <th>Дистанция</th>
-                <th>Время</th>
-                <th>Темп</th>
-                <th>Заметка</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.runs
-                .slice()
-                .reverse()
-                .map((r) => (
-                  <tr key={r.id}>
-                    <td>{r.date}</td>
-                    <td>{r.kind}</td>
-                    <td>{r.km || '—'} км</td>
-                    <td>{r.minutes || '—'} мин</td>
-                    <td>
-                      {r.km && r.minutes ? (r.minutes / r.km).toFixed(2) : '—'}
-                    </td>
-                    <td>{r.note}</td>
-                    <td>
-                      <button
-                        className="tiny-btn"
-                        onClick={() =>
-                          update(
-                            'runs',
-                            data.runs.filter((x) => x.id !== r.id),
-                          )
-                        }
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-      <div className="panel">
-        <h3>Спортивная стратегия</h3>
-        <div className="milestone-grid">
-          <div>
-            <b>Бег</b>
-            <p>
-              Развивать скорость и выносливость, постепенно двигаться к 10 км
-              sub-40.
-            </p>
-          </div>
-          <div>
-            <b>Силовая подготовка</b>
-            <p>Регулярно укреплять всё тело, не ограничиваться только бегом.</p>
-          </div>
-          <div>
-            <b>Восстановление</b>
-            <p>
-              Учитывать сон, самочувствие и нагрузку. Не гнаться за объёмом
-              любой ценой.
-            </p>
-          </div>
-        </div>
-      </div>
-    </>
-  );
-}
-function avgPace(runs) {
-  const k = runs.reduce((s, r) => s + Number(r.km || 0), 0);
-  return k ? runs.reduce((s, r) => s + Number(r.minutes || 0), 0) / k : 0;
 }
 function English({ data, update }) {
   const [hours, setHours] = useState('');
@@ -1632,17 +1546,6 @@ function Modal({ modal, close, data, update, notify }) {
         ...data.transactions,
         { ...v, id, amount: +v.amount || 0, date: v.date || today() },
       ]);
-    if (modal.type === 'run')
-      update('runs', [
-        ...data.runs,
-        {
-          ...v,
-          id,
-          km: +v.km || 0,
-          minutes: +v.minutes || 0,
-          date: v.date || today(),
-        },
-      ]);
     if (modal.type === 'book')
       update('books', [
         ...data.books,
@@ -1765,27 +1668,6 @@ function Modal({ modal, close, data, update, notify }) {
               </label>
               {field('category', 'Категория')}
               {field('date', 'Дата', 'date')}
-            </>
-          )}
-          {modal.type === 'run' && (
-            <>
-              <label className="field">
-                Тип тренировки
-                <Select
-                  aria-label={modal.type === 'run' ? 'Тип тренировки' : 'Тип'}
-                  value={v.kind || 'Бег'}
-                  onChange={(e) => setV({ ...v, kind: e.target.value })}
-                >
-                  <option>Бег</option>
-                  <option>Силовая</option>
-                  <option>Мобильность</option>
-                  <option>Другое</option>
-                </Select>
-              </label>
-              {field('date', 'Дата', 'date')}
-              {field('km', 'Дистанция, км', 'number')}
-              {field('minutes', 'Время, минуты', 'number')}
-              {field('note', 'Заметка')}
             </>
           )}
           {modal.type === 'book' && (

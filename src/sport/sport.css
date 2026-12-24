@@ -1,0 +1,230 @@
+.sport-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.sport-tabs [aria-pressed='true'] {
+  background: var(--green-bg);
+  border-color: var(--green);
+}
+.sport-filter-panel {
+  display: grid;
+  grid-template-columns: minmax(160px, 1.3fr) repeat(3, minmax(130px, 1fr)) auto;
+  gap: 12px;
+  align-items: end;
+}
+.sport-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+.sport-metrics > div {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  padding: 18px;
+  border-radius: 10px;
+  min-width: 0;
+}
+.sport-metrics small {
+  color: var(--muted);
+  display: block;
+  font-size: 11px;
+}
+.sport-metrics strong {
+  display: block;
+  margin-top: 10px;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.sport-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(80px, 1fr)) 12px;
+  gap: 12px;
+  align-items: center;
+  background: none;
+  border: 0;
+  border-top: 1px solid var(--line);
+  color: var(--text);
+  padding: 14px 0;
+  text-align: left;
+  font-size: 12px;
+}
+.sport-row:hover,
+.sport-row:focus-visible {
+  background: var(--panel2);
+}
+.sport-row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sport-row small {
+  display: block;
+  margin-top: 5px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.sport-templates .sport-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.sport-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: grid;
+  gap: 18px;
+}
+.sport-form h3 {
+  margin-top: 0;
+}
+.sport-fields textarea {
+  width: 100%;
+  min-height: 80px;
+  resize: vertical;
+  background: var(--control-bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+  font: inherit;
+}
+.sport-exercises {
+  display: grid;
+  gap: 14px;
+}
+.sport-exercise {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel2);
+  min-width: 0;
+}
+.sport-exercise-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(100px, 1fr) auto;
+  gap: 10px;
+  align-items: end;
+}
+.sport-set {
+  display: grid;
+  grid-template-columns: 70px minmax(0, 1fr) minmax(0, 1fr) 24px;
+  gap: 10px;
+  align-items: center;
+  margin: 12px 0;
+  font-size: 12px;
+}
+.sport-set > span {
+  color: var(--muted);
+}
+.sport-actions {
+  position: sticky;
+  bottom: -24px;
+  padding: 16px 0;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  z-index: 1;
+}
+.sport-detail {
+  display: grid;
+  gap: 14px;
+}
+.sport-detail p,
+.sport-detail li {
+  line-height: 1.6;
+  margin: 0;
+  font-size: 12px;
+}
+.sport-detail h3,
+.sport-detail h4 {
+  margin: 0;
+}
+.sport-context {
+  display: grid;
+  gap: 6px;
+  background: var(--panel2);
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.sport-context span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.sport-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.sport-facts dt {
+  color: var(--muted);
+  font-size: 11px;
+}
+.sport-facts dd {
+  margin: 6px 0 0;
+  font-variant-numeric: tabular-nums;
+}
+.sport-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sport-detail pre {
+  max-width: 100%;
+  overflow: auto;
+  max-height: 220px;
+  font-size: 11px;
+}
+@media (max-width: 1100px) {
+  .sport-filter-panel {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 760px) {
+  .sport-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sport-row {
+    grid-template-columns: minmax(0, 1fr) minmax(80px, 0.65fr);
+  }
+  .sport-row > span:nth-child(3),
+  .sport-row > span:nth-child(4) {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .sport-row > span:last-child {
+    display: none;
+  }
+  .sport-templates .panel-head {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 480px) {
+  .sport-filter-panel {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sport-exercise-head {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sport-set {
+    grid-template-columns: 50px minmax(0, 1fr) minmax(0, 1fr) 20px;
+    gap: 5px;
+  }
+  .sport-exercise {
+    padding: 10px;
+  }
+  .sport-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sport-actions {
+    bottom: -20px;
+  }
+  .sport-metrics > div {
+    padding: 12px;
+  }
+  .sport-metrics strong {
+    font-size: 17px;
+  }
+}

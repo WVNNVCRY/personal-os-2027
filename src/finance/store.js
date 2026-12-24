@@ -12,6 +12,8 @@ db.version(2)
         .table('state')
         .put({ ...row, data: validate(upgradeFinance(row.data)) });
   });
+// Dedicated sports store shares the database for atomic backup/reset operations.
+db.version(3).stores({ state: 'id', sport: 'id' });
 export async function initialize(legacy) {
   return db.transaction('rw', db.state, async () => {
     let row = await db.state.get('main');

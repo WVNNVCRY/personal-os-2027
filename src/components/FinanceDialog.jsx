@@ -65,7 +65,7 @@ export default function FinanceDialog({
     const previous = document.activeElement;
     const release = registerDialog(backdrop.current);
     const firstField = panel.current?.querySelector(
-      'input[name="amount"],input[name="name"],input[name="balance"],input[inputmode="decimal"]',
+      'input[name="amount"],input[name="name"],input[name="balance"],input[inputmode="decimal"],.sport-form input[name="title"]',
     );
     (firstField || close.current)?.focus({ preventScroll: true });
     return () => {
@@ -82,7 +82,7 @@ export default function FinanceDialog({
   useEffect(() => {
     if (body.current) body.current.scrollTop = 0;
     const firstField = body.current?.querySelector(
-      'input[name="amount"],input[name="name"],input[name="balance"],input[inputmode="decimal"]',
+      'input[name="amount"],input[name="name"],input[name="balance"],input[inputmode="decimal"],.sport-form input[name="title"]',
     );
     (firstField || close.current)?.focus({ preventScroll: true });
   }, [viewKey]);
