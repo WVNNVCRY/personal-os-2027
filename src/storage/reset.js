@@ -1,6 +1,6 @@
-import { db } from '../finance/store.js';
-import { empty, validate, upgradeFinance } from '../finance/core.js';
-import { emptySport, validateSport } from '../sport/core.js';
+import { db } from '../storage/database.js';
+import { empty, validate, upgradeFinance } from '../finance/data.js';
+import { emptySport, validateSport } from '../sport/data.js';
 
 export const APP_STORAGE_KEY = 'personal-os-2027';
 export function readResetId(raw) {

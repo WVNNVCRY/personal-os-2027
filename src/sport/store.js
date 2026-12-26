@@ -1,4 +1,4 @@
-import { db } from '../finance/store.js';
+import { db } from '../storage/database.js';
 import { emptySport, migrateRuns, validateSport } from './core.js';
 export async function initializeSport(rows) {
   return db.transaction('rw', db.sport, async () => {

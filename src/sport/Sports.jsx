@@ -14,7 +14,7 @@ import {
   pace,
 } from './core.js';
 import { mutateSport, sportSnapshot } from './store.js';
-import { dateKey } from '../habits/core.js';
+import { dateKey } from '../calendar.js';
 import './sport.css';
 const decimal = (n, digits = 2) =>
   new Intl.NumberFormat('ru-RU', { maximumFractionDigits: digits }).format(n);
