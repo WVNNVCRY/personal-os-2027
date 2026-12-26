@@ -2,6 +2,12 @@
 
 Локальное приложение React/Vite: цели, финансы, спорт, английский, книги, планирование и творчество. Desktop-first, светлая и тёмная темы. Финансы хранятся в IndexedDB/Dexie; остальные разделы — в LocalStorage. Облачной синхронизации нет.
 
+## Документация
+
+[Карта чтения](AGENTS.md) · [Пакеты R1](docs/ROADMAP.md) · [Design System v1.0](DESIGN_SYSTEM.md) · [Проверка реализации](docs/QA.md).
+
+Текущая версия описана ниже и в A1. Целевые контракты R1 заданы в [архитектуре](docs/ARCHITECTURE.md), [Finance](docs/FINANCE.md), [Habits](docs/HABITS.md) и [реализации UI](docs/DESIGN_IMPLEMENTATION.md). Отчёты о предыдущих версиях описывают исходное поведение.
+
 ## Запуск
 
 Node 22. В папке проекта:
