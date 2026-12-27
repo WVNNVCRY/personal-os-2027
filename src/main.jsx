@@ -1,3 +1,5 @@
+import { startup } from './storage/startup.js';
+import { db } from './storage/database.js';
 import Sports from './sport/Sports.jsx';
 import { emptySport, migrateRuns, validateSport } from './sport/core.js';
 import { initializeSport, sportSnapshot } from './sport/store.js';
@@ -63,7 +65,7 @@ import './style.css';
 import './components/controls.css';
 import './finance/entities.css';
 import FinanceV2 from './finance/Finance';
-import { initialize, snapshot, mutate } from './finance/store';
+import { snapshot, mutate } from './finance/store';
 import { balances, rub, migrate, currentTotals } from './finance/core';
 
 const initial = {
@@ -200,17 +202,9 @@ const money = (n) =>
         maximumFractionDigits: 0,
       }).format(Number(n) || 0);
 const today = () => new Date().toISOString().slice(0, 10);
-function App() {
-  const [data, setData] = useState(() => {
-    try {
-      return {
-        ...initial,
-        ...JSON.parse(localStorage.getItem(APP_STORAGE_KEY) || '{}'),
-      };
-    } catch {
-      return initial;
-    }
-  });
+function App({ app }) {
+  const [data, setData] = useState(app);
+  const firstRender = useRef(true);
   const resetVersion = useRef(data.resetId || '');
   const [finance, setFinance] = useState(null);
   const [sport, setSport] = useState(null);
@@ -238,7 +232,7 @@ function App() {
   }, []);
   const rateStatus = useRates(finance, setFinance);
   useEffect(() => {
-    initialize(data)
+    snapshot()
       .then(setFinance)
       .catch((e) => alert('Финансовая база: ' + e.message));
   }, []);
@@ -253,7 +247,8 @@ function App() {
       window.location.reload();
       return;
     }
-    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(data));
+    if (firstRender.current) firstRender.current = false;
+    else localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(data));
     document.documentElement.dataset.theme = data.theme;
   }, [data]);
   useEffect(() => {
@@ -274,6 +269,9 @@ function App() {
       theme: data.theme,
       active: 'settings',
       resetId: crypto.randomUUID(),
+      schemaVersion: 1,
+      revision: 0,
+      lastOperationId: null,
     };
     const clearedFinance = await resetLocalData(cleared);
     resetVersion.current = cleared.resetId;
@@ -345,7 +343,14 @@ function App() {
         const restoredSport = parsed.sport
           ? validateSport(parsed.sport)
           : migrateRuns(app.runs ?? []);
-        const nextApp = { ...initial, ...app, resetId: resetVersion.current };
+        const nextApp = {
+          ...initial,
+          ...app,
+          resetId: resetVersion.current,
+          schemaVersion: 1,
+          revision: 0,
+          lastOperationId: null,
+        };
         const nextFinance = await restoreLocalData(
           nextApp,
           parsed.finance || migrate(app),
@@ -1714,7 +1719,24 @@ function Modal({ modal, close, data, update, notify }) {
   );
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+const root = createRoot(document.getElementById('root'));
+function stop(message) {
+  root.render(
+    <main role="alert">
+      <p>{message}</p>
+      <button onClick={() => window.location.reload()}>Повторить запуск</button>
+    </main>,
+  );
+}
+db.on('blocked', () =>
+  stop('Закройте другие вкладки приложения для обновления базы.'),
+);
+db.on('versionchange', () =>
+  stop('Версия базы изменилась. Перезагрузите страницу.'),
+);
+startup({ initial })
+  .then((app) => root.render(<App app={app} />))
+  .catch((error) => stop('Запуск остановлен. ' + error.message));
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator)
   navigator.serviceWorker
