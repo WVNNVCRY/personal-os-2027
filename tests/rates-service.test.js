@@ -130,3 +130,36 @@ test('manual mode and request cooldown do not call providers', async () => {
   });
   assert.equal(result.updated, false);
 });
+
+test('R18 late provider failure after manual change aborts before Dexie put', async () => {
+  let release;
+  const started = Promise.withResolvers();
+  const pending = refreshRates({
+    now: () => time,
+    fetcher: async () => {
+      if (release) throw Error('offline');
+      started.resolve();
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+      throw Error('offline');
+    },
+  });
+  await started.promise;
+  await mutate((s) => setManualQuotes(s, { USD: 99, EUR: 110 }, time));
+  const expected = await snapshot();
+  const writes = [];
+  const record = () => {
+    writes.push('put');
+  };
+  db.state.hook('updating', record);
+  try {
+    release();
+    const result = await pending;
+    assert.equal(result.updated, false);
+    assert.deepEqual(result.state, expected);
+    assert.deepEqual(writes, []);
+  } finally {
+    db.state.hook('updating').unsubscribe(record);
+  }
+});
