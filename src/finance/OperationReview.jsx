@@ -34,7 +34,10 @@ export function OperationContext({ state, operation, hidden }) {
   );
 }
 export function OperationReview({ preview, stale, hidden }) {
-  const fmt = (n, c) => (hidden ? '••••••' : money(n, c));
+  const fmt = (n, c) => {
+    if (hidden) return '••••••';
+    return n === null ? 'Требуется сверка' : money(n, c);
+  };
   return (
     <aside
       className="operation-review"
