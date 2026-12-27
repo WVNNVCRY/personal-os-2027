@@ -1,3 +1,5 @@
+import { ShellProvider, useShell } from './shell/ShellProvider';
+import { applyTheme } from './shell/theme.js';
 import { startup } from './storage/startup.js';
 import { db, getPlatform } from './storage/database.js';
 import Sports from './sport/Sports.jsx';
@@ -205,8 +207,9 @@ const money = (n) =>
         maximumFractionDigits: 0,
       }).format(Number(n) || 0);
 const today = () => new Date().toISOString().slice(0, 10);
-function App({ app }) {
-  const [data, setData] = useState(app);
+function App() {
+  const { data, setData, latest, resetVersion } = useShell();
+
   const [storageIssue, setStorageIssue] = useState(false);
   const [replaced, setReplaced] = useState(false);
   const edited = useRef(null);
@@ -217,8 +220,7 @@ function App({ app }) {
     document.addEventListener('input', remember, true);
     return () => document.removeEventListener('input', remember, true);
   }, []);
-  const latest = useRef(app);
-  const resetVersion = useRef(data.resetId || '');
+
   const [finance, setFinance] = useState(null);
   const [sport, setSport] = useState(null);
   const [sportError, setSportError] = useState('');
@@ -284,9 +286,6 @@ function App({ app }) {
   const [modal, setModal] = useState(null);
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState('');
-  useEffect(() => {
-    document.documentElement.dataset.theme = data.theme;
-  }, [data.theme]);
   const receive = (next, navigate = false) => {
     const current = latest.current;
     if (next.resetId !== resetVersion.current) {
@@ -485,6 +484,16 @@ function App({ app }) {
       : nav.find((n) => n[0] === data.active)?.[1] || 'Обзор';
   return (
     <div className="app-shell">
+      <a
+        className="skip-content"
+        href="#workspace"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('workspace').focus();
+        }}
+      >
+        К содержимому
+      </a>
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">P</div>
@@ -526,7 +535,7 @@ function App({ app }) {
           </button>
         </div>
       </aside>
-      <main className="main">
+      <main id="workspace" tabIndex={-1} className="main">
         {replaced && (
           <div role="alert">
             Набор данных заменён. Ввод остался в памяти этой вкладки. Скопируйте
@@ -1547,6 +1556,7 @@ function SettingsPage({
             className={
               data.theme === 'light' ? 'theme-choice selected' : 'theme-choice'
             }
+            aria-pressed={data.theme === 'light'}
             onClick={() => update('theme', 'light')}
           >
             <Sun />
@@ -1556,6 +1566,7 @@ function SettingsPage({
             className={
               data.theme === 'dark' ? 'theme-choice selected' : 'theme-choice'
             }
+            aria-pressed={data.theme === 'dark'}
             onClick={() => update('theme', 'dark')}
           >
             <Moon />
@@ -1856,6 +1867,7 @@ function Modal({ modal, close, update: submit, notify }) {
 
 const root = createRoot(document.getElementById('root'));
 function stop(message) {
+  applyTheme(document, document.documentElement.dataset.theme);
   root.render(
     <main role="alert">
       <p>{message}</p>
@@ -1870,7 +1882,14 @@ db.on('versionchange', () =>
   stop('Версия базы изменилась. Перезагрузите страницу.'),
 );
 startup({ initial })
-  .then((app) => root.render(<App app={app} />))
+  .then((app) => {
+    applyTheme(document, app.theme);
+    root.render(
+      <ShellProvider initial={app}>
+        <App />
+      </ShellProvider>,
+    );
+  })
   .catch((error) => stop('Запуск остановлен. ' + error.message));
 
 if (import.meta.env.PROD && 'serviceWorker' in navigator)

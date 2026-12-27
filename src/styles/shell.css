@@ -194,3 +194,23 @@ nav {
   margin: 0 auto;
   padding: 35px 42px 60px;
 }
+
+.skip-content {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 20;
+  padding: 10px;
+  color: var(--color-text-primary);
+  background: var(--color-background-canvas);
+}
+.skip-content:not(:focus) {
+  clip-path: inset(100%);
+  pointer-events: none;
+}
+.skip-content:focus-visible,
+.icon-btn[title='Переключить тему']:focus-visible,
+.theme-choice:focus-visible {
+  outline: 2px solid var(--color-focus-ring);
+  outline-offset: 2px;
+}
