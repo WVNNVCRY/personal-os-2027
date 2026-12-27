@@ -147,7 +147,7 @@ function replay(s, checkHistory) {
     }
     if (checkHistory && d && (d.principal < 0 || d.interest < 0 || d.fees < 0))
       throw Error(
-        'Операция создаёт отрицательную задолженность. Проверьте даты и распределение погашения',
+        'Операция создаёт отрицательную задолженность. Проверьте даты, уже внесённые погашения и их распределение.',
       );
   }
   return { accounts, debts, ...totals, unvalued };
