@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { selectFinance } from '../src/finance/metrics.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -79,8 +80,14 @@ const period = (s, amount, start = date, due = '2026-01-31') =>
 
 test('R15 F7.12 D03: accrual, payment, rollback and durable v4 replay', async (t) => {
   t.after(() => db.delete());
+  let raw = null;
   await startup({
-    storage: { getItem: () => null, setItem() {} },
+    storage: {
+      getItem: () => raw,
+      setItem(_, value) {
+        raw = value;
+      },
+    },
     locks: { request: (_name, _opts, run) => run() },
     initial: legacyApp(),
   });
@@ -95,6 +102,11 @@ test('R15 F7.12 D03: accrual, payment, rollback and durable v4 replay', async (t
   await db.open();
   const s = await snapshot();
   assert.deepEqual(s, saved);
+  const metrics = selectFinance(s);
+  assert.equal(metrics.liabilities.value, 85000);
+  assert.equal(metrics.cashflow.value, -20000);
+  assert.equal(metrics.expense.value, 5000);
+  assert.equal(selectFinance(s, { from: '2026-01-03' }).expense.value, 0);
   assert.deepEqual(balance(s), {
     principal: 85000,
     interest: 0,

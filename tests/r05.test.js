@@ -1,4 +1,6 @@
 import { boot, locks, abortCommit } from './fixtures/r05.js';
+import { maintain, readBundle } from '../src/storage/protocol.js';
+import { startup } from '../src/storage/startup.js';
 import Dexie from 'dexie';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +12,11 @@ import {
   legacyApp,
   financeV2,
 } from './fixtures/r02.js';
-import { resetLocalData, restoreLocalData } from '../src/storage/reset.js';
+import {
+  replaceLocked,
+  resetLocalData,
+  restoreLocalData,
+} from '../src/storage/reset.js';
 import { snapshot } from '../src/finance/store.js';
 import { refreshRates } from '../src/finance/rates-service.js';
 import { migrateRuns } from '../src/sport/data.js';
@@ -485,6 +491,89 @@ for (const outcome of ['quote', 'error']) {
       assert.deepEqual(result.state, cleared.finance.data);
       assert.deepEqual(await read(storage), cleared);
       assert.deepEqual(await reopen(storage), cleared);
+    },
+  );
+}
+
+test('Checkpoint 03: Reset between snapshot and claim leaves all rows and operation IDs intact', async () => {
+  const storage = await seed();
+  const source = await snapshot();
+  await resetLocalData(legacyApp(), storage, { locks });
+  const cleared = await read(storage);
+  let calls = 0;
+  const result = await refreshRates({
+    source,
+    force: true,
+    online: true,
+    fetcher: async () => {
+      calls++;
+      throw Error('offline');
+    },
+  });
+  assert.equal(result.updated, false);
+  assert.equal(calls, 0);
+  assert.deepEqual(await read(storage), cleared);
+  assert.deepEqual(await reopen(storage), cleared);
+});
+
+for (const kind of ['reset', 'replace']) {
+  test(
+    'Checkpoint 03: maintain owns a single lock through ' +
+      kind +
+      ' and recovery in another open client',
+    async () => {
+      const storage = await seed();
+      const before = await read(storage);
+      // Capture an actual crash image, then return to the still-running reader.
+      await interrupt(storage, kind, 'setItem');
+      const interrupted = await read(storage);
+      await reopen(storage);
+
+      let held = false;
+      const modes = [];
+      const manager = {
+        async request(name, { mode }, run) {
+          assert.equal(name, 'personal-os-2027:data');
+          assert.equal(held, false);
+          assert.equal(Dexie.currentTransaction, null);
+          held = true;
+          modes.push(mode);
+          try {
+            return await run();
+          } finally {
+            held = false;
+          }
+        },
+      };
+      await startup({ initial: legacyApp(), storage, locks: manager });
+      const bundle = await readBundle();
+      const base = {
+        resetId: bundle.app.resetId,
+        revisions: {
+          app: bundle.app.revision,
+          finance: before.finance.revision,
+          sport: before.sport.revision,
+        },
+      };
+      await db.meta.put(interrupted.meta);
+      storage.setItem(appKey, interrupted.key);
+      modes.length = 0;
+      await assert.rejects(snapshot(), /повторная проверка/);
+      assert.deepEqual(modes, ['shared', 'exclusive']);
+      assert.deepEqual(await read(storage), before);
+      assert.deepEqual(await readBundle(), bundle);
+      modes.length = 0;
+      const operationId = crypto.randomUUID();
+      const result = await maintain(base, (current) =>
+        replaceLocked({ ...bundle, kind, operationId, base: current, storage }),
+      );
+      assert.deepEqual(modes, ['exclusive']);
+      assert.equal(held, false);
+      const after = await read(storage);
+      assert.equal(after.meta.lastOperationId, operationId);
+      assert.equal(result.app.resetId, after.meta.resetId);
+      assert.notEqual(after.meta.resetId, base.resetId);
+      assert.deepEqual(await reopen(storage), after);
     },
   );
 }

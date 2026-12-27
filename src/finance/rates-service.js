@@ -74,6 +74,7 @@ async function run({
       ...current,
       fx: {
         ...current.fx,
+        revision: crypto.randomUUID(),
         error: error.message,
         retryAt: now() + RETRY_INTERVAL,
       },
@@ -81,10 +82,17 @@ async function run({
     return { state, updated: false };
   }
   let updated = false;
-  state = await writeRate(state, valid, (current) => {
-    const result = applyAutomatic(current, quote, revision);
-    updated = true;
-    return result;
-  });
+  state = await writeRate(
+    state,
+    (current) =>
+      valid(current) &&
+      quote.asOf >= (current.fx?.automatic?.asOf ?? -Infinity) &&
+      quote.fetchedAt >= (current.fx?.automatic?.fetchedAt ?? -Infinity),
+    (current) => {
+      const result = applyAutomatic(current, quote, revision);
+      updated = true;
+      return result;
+    },
+  );
   return { state, updated };
 }

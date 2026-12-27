@@ -14,7 +14,20 @@ export const locks = {
   },
 };
 export const boot = (storage) =>
-  startup({ initial: legacyApp(), storage, locks });
+  startup({
+    initial: legacyApp(),
+    storage,
+    locks: {
+      request(name, options, run) {
+        if (options.mode === 'shared') {
+          assert.equal(name, 'personal-os-2027:data');
+          assert.equal(Dexie.currentTransaction, null);
+          return run();
+        }
+        return locks.request(name, options, run);
+      },
+    },
+  });
 
 export function abortCommit(event = 'updating') {
   function abort() {

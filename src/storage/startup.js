@@ -1,6 +1,5 @@
 import {
   db,
-  lockName,
   gateStartup,
   assertActive,
   initialRevision,
@@ -9,6 +8,7 @@ import {
 import {
   APP_STORAGE_KEY,
   decode,
+  exclusive,
   recoverLocked,
   commitLocked,
   checkGeneration,
@@ -17,12 +17,7 @@ import { migrate, validate } from '../finance/data.js';
 import { migrateRuns, validateSport } from '../sport/data.js';
 
 // Entry for a coordinator that already owns the exclusive Web Lock.
-export async function startupLocked(
-  storage,
-  initial,
-  recover,
-  readOnly = false,
-) {
+async function startupLocked(storage, initial, recover, readOnly = false) {
   assertActive();
   await db.open();
   assertActive();
@@ -141,7 +136,34 @@ export async function startup({
   recover,
 }) {
   gateStartup(true);
-  return exclusive(locks, () =>
-    startupLocked(storage ?? globalThis.localStorage, initial, recover),
-  );
+  if (!locks?.request) {
+    // Opening a fresh or outdated Dexie schema would itself be a write.
+    const known = await globalThis.indexedDB.databases?.();
+    if (
+      !known?.some(
+        (item) => item.name === db.name && item.version === db.verno * 10,
+      )
+    )
+      throw Error('Для запуска записи необходим Web Locks.');
+    const local = storage ?? globalThis.localStorage;
+    gateStartup(true, { locks: null, storage: local });
+    const before = local.getItem(APP_STORAGE_KEY);
+    const app = await startupLocked(local, initial, undefined, true);
+    if (local.getItem(APP_STORAGE_KEY) !== before)
+      throw Error('Данные изменились во время чтения');
+    assertActive();
+    gateStartup(false, { locks: null, storage: local });
+    return app;
+  }
+  return exclusive(locks, async () => {
+    const local = storage ?? globalThis.localStorage;
+    const result = await startupLocked(local, initial, recover);
+    assertActive();
+    gateStartup(false, {
+      locks,
+      storage: local,
+      recover: recover ?? (() => recoverLocked(local)),
+    });
+    return result;
+  });
 }

@@ -224,3 +224,61 @@ for (const stage of ['pending', 'setItem', 'undo', 'commit']) {
     },
   );
 }
+
+test('Checkpoint 03: persistent LocalStorage denial after compensated Reset preserves navigation and draft', async ({
+  page,
+}) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  await page.goto('./');
+  await button('Настройки').click();
+  const seed = backupV2();
+  seed.app.active = 'settings';
+  await page
+    .locator('input[type=file]')
+    .setInputFiles({
+      name: 'synthetic.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(seed)),
+    });
+  await expect(
+    page.getByText('Данные восстановлены', { exact: true }),
+  ).toBeVisible();
+  const before = await inspect(page);
+  await page.evaluate((key) => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k, v) {
+      if (this === localStorage && k === key)
+        throw new DOMException('Checkpoint 03 quota', 'QuotaExceededError');
+      return original.call(this, k, v);
+    };
+  }, appKey);
+  await button('Очистить данные').click();
+  await button('Да, очистить данные').click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText(
+    'Не удалось очистить данные',
+  );
+  await expect(page.getByText('Данные очищены', { exact: true })).toHaveCount(
+    0,
+  );
+  await button('Отмена').click();
+  await button('Финансы').click();
+  await expect(
+    page.getByRole('heading', { name: 'Финансы 2.0' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('status').filter({ hasText: 'Общее хранилище недоступно' }),
+  ).toBeVisible();
+  await button('Привычки').click();
+  await button('Добавить привычку').click();
+  const form = page.getByRole('dialog');
+  const input = form.getByLabel('Название', { exact: true });
+  await form.getByLabel('Повторений для дневной цели').fill('2');
+  await input.fill('Checkpoint 03');
+  await form.getByRole('button', { name: 'Создать привычку' }).click();
+  await expect(form.getByRole('alert')).toContainText('Checkpoint 03 quota');
+  await expect(input).toHaveValue('Checkpoint 03');
+  expect(await inspect(page)).toEqual(before);
+  expect(errors).toEqual([]);
+});

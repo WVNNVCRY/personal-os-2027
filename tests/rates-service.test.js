@@ -283,3 +283,74 @@ test('R04 an outstanding provider request in a retired generation cannot absorb 
   assert.deepEqual(await db.state.get('main'), before);
   assert.equal(before.revision, 2);
 });
+
+test('R18 late provider failure after manual change aborts before Dexie put', async () => {
+  let release;
+  const started = Promise.withResolvers();
+  const pending = refreshRates({
+    now: () => time,
+    fetcher: async () => {
+      if (release) throw Error('offline');
+      started.resolve();
+      await new Promise((resolve) => {
+        release = resolve;
+      });
+      throw Error('offline');
+    },
+  });
+  await started.promise;
+  await mutate((s) => setManualQuotes(s, { USD: 99, EUR: 110 }, time));
+  const expected = await snapshot();
+  const writes = [];
+  const record = () => {
+    writes.push('put');
+  };
+  db.state.hook('updating', record);
+  try {
+    release();
+    const result = await pending;
+    assert.equal(result.updated, false);
+    assert.deepEqual(result.state, expected);
+    assert.deepEqual(writes, []);
+  } finally {
+    db.state.hook('updating').unsubscribe(record);
+  }
+});
+
+test('Checkpoint 03: a slower provider cannot advance the journal after another tab claims the next revision', async () => {
+  const { refreshRates: otherTab } =
+    await import('../src/finance/rates-service.js?otherTab');
+  const start = Promise.withResolvers(),
+    reply = Promise.withResolvers();
+  const first = refreshRates({
+    source: await snapshot(),
+    online: true,
+    force: true,
+    now: () => time,
+    fetcher: () => {
+      start.resolve();
+      return reply.promise;
+    },
+  });
+  await Promise.race([
+    start.promise,
+    first.then(() => assert.fail('expected a claim')),
+  ]);
+  try {
+    const latest = await otherTab({
+      source: await snapshot(),
+      online: true,
+      force: true,
+      now: () => time + 2 * MIN_INTERVAL,
+      fetcher: async () => response(),
+    });
+    assert.equal(latest.updated, true);
+    const row = await db.state.get('main');
+    reply.resolve(response());
+    assert.equal((await first).updated, false);
+    assert.deepEqual(await db.state.get('main'), row);
+  } finally {
+    reply.resolve(response());
+    await first;
+  }
+});

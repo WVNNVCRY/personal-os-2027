@@ -1,4 +1,10 @@
-import { db, assertActive, checkVersion, gateStartup } from './database.js';
+import {
+  lockName,
+  db,
+  assertActive,
+  checkVersion,
+  gateStartup,
+} from './database.js';
 import { validate } from '../finance/data.js';
 import { validateSport } from '../sport/data.js';
 import { validateHabits } from '../habits/data.js';
@@ -58,7 +64,7 @@ export function decode(raw) {
 
 export function exclusive(locks, run) {
   if (!locks?.request) throw Error('Для запуска записи необходим Web Locks.');
-  return locks.request('personal-os-2027:data', { mode: 'exclusive' }, run);
+  return locks.request(lockName, { mode: 'exclusive' }, run);
 }
 
 const getControl = () => db.meta.get('control');

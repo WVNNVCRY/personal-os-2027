@@ -124,7 +124,15 @@ export function setRateMode(state, mode) {
     );
   return next;
 }
+function currencyRate(value) {
+  const rate = decimal(value);
+  if (rate.scale > 100000000n) throw RangeError('Точность курса — до 8 знаков');
+  return rate;
+}
+
 export function setManualQuotes(state, quotes, now = Date.now()) {
+  currencyRate(quotes?.USD);
+  currencyRate(quotes?.EUR);
   const manual = {
     quotesRub: normalizeQuotes(quotes),
     source: 'manual',
@@ -154,6 +162,7 @@ export function setOtherQuote(state, currency, rub) {
   const current = activeQuote(state);
   if (!current)
     throw Error('Сначала загрузите или задайте курсы USD и EUR к RUB');
+  currencyRate(rub);
   const otherRub = { ...state.fx?.otherRub, [code]: divideDecimal(rub) };
   return {
     ...state,
@@ -221,6 +230,7 @@ export async function fetchQuotes({
       const response = await fetcher(source.url, {
         signal: controller.signal,
         credentials: 'omit',
+        redirect: 'error',
         referrerPolicy: 'no-referrer',
         cache: 'no-store',
         headers: { Accept: 'application/json' },
@@ -238,8 +248,16 @@ export async function fetchQuotes({
   throw Error('Не удалось получить курсы. ' + errors.join('; '));
 }
 export function applyAutomatic(state, snapshot, requestId) {
-  if (rateMode(state) !== 'auto' || state.fx?.revision !== requestId)
+  if (
+    !requestId ||
+    rateMode(state) !== 'auto' ||
+    state.fx?.revision !== requestId ||
+    snapshot.asOf < state.fx?.automatic?.asOf ||
+    snapshot.fetchedAt < state.fx?.automatic?.fetchedAt
+  )
     return state;
+  if (!validSnapshot(snapshot) || !Number.isFinite(snapshot.nextUpdateAt))
+    throw Error('Invalid quote');
   const automatic = {
     ...snapshot,
     quotesRub: normalizeQuotes(snapshot.quotesRub),
@@ -249,6 +267,7 @@ export function applyAutomatic(state, snapshot, requestId) {
       ...state,
       fx: {
         ...state.fx,
+        revision: crypto.randomUUID(),
         automatic,
         error: '',
         retryAt:
@@ -260,4 +279,42 @@ export function applyAutomatic(state, snapshot, requestId) {
     automatic,
     'automatic',
   );
+}
+
+// q is RUB per unit. Never round an intermediate amount in RUB.
+export function convertMinor(amount, from, to, rates) {
+  if (!Number.isSafeInteger(amount)) throw RangeError('Invalid minor units');
+  if (amount === 0 || from === to) return amount || 0;
+  function quote(code) {
+    if (code === 'RUB') return decimal('1');
+    return currencyRate(rates?.[code]);
+  }
+  const a = quote(from),
+    b = quote(to);
+  const divisor = b.number * a.scale;
+  const magnitude =
+    (BigInt(Math.abs(amount)) * a.number * b.scale + divisor / 2n) / divisor;
+  const result = Number(amount < 0 ? -magnitude : magnitude);
+  if (!Number.isSafeInteger(result)) throw RangeError('Conversion overflow');
+  return result;
+}
+
+export function currentBasis(state, now = Date.now()) {
+  const snapshot = activeQuote(state);
+  const rates = state.version === 2 ? snapshot?.quotesRub : state.rates;
+  return {
+    rates: { ...rates, RUB: '1' },
+    source: snapshot?.source ?? 'legacy',
+    asOf: snapshot?.asOf ?? null,
+    fetchedAt: snapshot?.fetchedAt ?? null,
+    stale:
+      !snapshot ||
+      snapshot.source === 'legacy' ||
+      (snapshot.source !== 'manual' &&
+        now >=
+          Math.min(
+            snapshot.nextUpdateAt ?? Infinity,
+            snapshot.fetchedAt + DAY,
+          )),
+  };
 }
