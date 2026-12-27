@@ -11,6 +11,11 @@
     }
   }
 
+  /* Anchor the portal itself while its content changes height. */
+  body:has(.finance-page) .finance-dialog-backdrop:has(> .entity-dialog) {
+    align-items: start;
+  }
+
   :where(.finance-page, body:has(.finance-page) .finance-dialog-backdrop) {
     /* Shared compact finance lists and contextual entity surfaces. */
     .accounts-list .entity-row-open {
@@ -194,9 +199,6 @@
         var(--color-border-surface)
       );
       color: var(--color-status-error-foreground);
-    }
-    .finance-dialog-backdrop:has(> .entity-dialog) {
-      align-items: start;
     }
     .entity-context {
       position: sticky;

@@ -54,22 +54,36 @@ for (const theme of ['dark', 'light'])
       await p.getByRole('button', { name: 'Переключить тему' }).click();
     const errors = [];
     p.on('pageerror', (e) => errors.push(e.message));
+    const j = p.locator('#finance-journal');
     if (theme === 'dark') {
-      const colors = await p.evaluate(() => {
-        const s = getComputedStyle(document.documentElement);
-        return ['--bg', '--panel', '--sidebar', '--control-bg'].map((k) =>
-          s.getPropertyValue(k).trim(),
+      // DS §04: Canvas 950, Surface 925, Subtle 875. Input uses Surface.
+      const root = p.locator('html');
+      const search = j.getByRole('textbox', { name: 'Поиск по журналу' });
+      await expect(root).toHaveAttribute('data-theme', 'dark');
+      for (const [element, role, hex] of [
+        [p.locator('body'), 'canvas', '#14161b'],
+        [p.locator('.finance-summary'), 'surface', '#1e2025'],
+        [p.locator('.sidebar'), 'subtle', '#252830'],
+        [search, 'surface', '#1e2025'],
+      ]) {
+        const token = `--color-background-${role}`;
+        const value = await root.evaluate(
+          (el, name) => getComputedStyle(el).getPropertyValue(name).trim(),
+          token,
         );
-      });
-      for (const hex of colors) {
-        const c = hex
-          .slice(1)
-          .match(/../g)
-          .map((n) => parseInt(n, 16));
-        expect(Math.max(...c) - Math.min(...c)).toBeLessThanOrEqual(10);
+        expect(value.toLowerCase(), token).toBe(hex);
+        const channels = [1, 3, 5].map((i) =>
+          parseInt(value.slice(i, i + 2), 16),
+        );
+        expect(
+          Math.max(...channels) - Math.min(...channels),
+        ).toBeLessThanOrEqual(10);
+        await expect(element).toHaveCSS(
+          'background-color',
+          `rgb(${channels.join(', ')})`,
+        );
       }
     }
-    const j = p.locator('#finance-journal');
     await fill(
       p,
       j.getByRole('textbox', { name: 'Поиск по журналу' }),
