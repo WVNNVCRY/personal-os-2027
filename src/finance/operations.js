@@ -1,4 +1,11 @@
-import { add, revise, minor, validate, balances } from './core.js';
+import {
+  add,
+  revise,
+  minor,
+  validate,
+  balances,
+  safeDifference,
+} from './core.js';
 import { replaceAdjustment } from './accounts.js';
 import { operationLabels } from './operation-labels.js';
 export function operationSignature(operation) {
@@ -95,6 +102,9 @@ export function deleteOperation(state, operationId, expected) {
 export function operationPreview(before, after) {
   const old = balances(before),
     next = balances(after);
+  // A difference of partial subtotals cannot confirm the effect of an edit.
+  const delta = (key) =>
+    old.unvalued || next.unvalued ? null : safeDifference(next[key], old[key]);
   return {
     accounts: after.accounts
       .filter((a) => old.accounts[a.id] !== next.accounts[a.id])
@@ -110,9 +120,9 @@ export function operationPreview(before, after) {
         ),
       )
       .map((d) => ({ ...d, before: old.debts[d.id], after: next.debts[d.id] })),
-    income: next.income - old.income,
-    expense: next.expense - old.expense,
-    cashflow: next.cashflow - old.cashflow,
+    income: delta('income'),
+    expense: delta('expense'),
+    cashflow: delta('cashflow'),
   };
 }
 export function operationTypeReason(state, type, previous) {
