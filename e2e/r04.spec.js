@@ -1,3 +1,4 @@
+import { inspect } from './r05-storage';
 import { test, expect } from './fixtures';
 import { newAccount, fill } from './helpers';
 import { appKey, database } from '../tests/fixtures/r02.js';
@@ -532,6 +533,7 @@ test('A-03 Reset overtakes the very first scheduled FX claim before its lock is 
     Object.defineProperty(navigator, 'onLine', { value: true });
     window.dispatchEvent(new Event('online'));
   }, lock);
+  let committed;
   try {
     await expect
       .poll(() => page.evaluate(() => window.attempt))
@@ -540,12 +542,25 @@ test('A-03 Reset overtakes the very first scheduled FX claim before its lock is 
     await expect(
       page.getByText('Данные очищены', { exact: true }),
     ).toBeVisible();
+    committed = await inspect(page);
   } finally {
     await page.evaluate(() => window.resumeClaim());
   }
   await expect.poll(() => page.evaluate(() => window.attempt)).toBe('expired');
   const [after] = await evidence([page], testInfo);
   expect(after.resetId).not.toBe(start.resetId);
-  expect(after.finance).toEqual({ revision: 0, lastOperationId: null });
+  // R05 stamps all three areas with the Reset operation before the claim resumes.
+  const [[control], [finance]] = committed.rows;
+  expect(control.pending).toBeNull();
+  expect(control.resetId).toBe(after.resetId);
+  expect(control.lastOperationId).toMatch(/^[0-9a-f-]{36}$/i);
+  expect(control.lastOperationId).not.toBe(start.finance.lastOperationId);
+  for (const area of [after.app, after.finance, after.sport])
+    expect(area).toEqual({
+      revision: 0,
+      lastOperationId: control.lastOperationId,
+    });
+  expect(finance.data.fx).toBeUndefined();
+  expect(await inspect(page)).toEqual(committed);
   expect(attempts).toBe(0);
 });
