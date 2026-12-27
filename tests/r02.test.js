@@ -1,3 +1,4 @@
+import { boot, locks } from './fixtures/r05.js';
 import 'fake-indexeddb/auto';
 import {
   inspectFinance as snapshot,
@@ -53,12 +54,21 @@ test('R02 A9 P0-01 F-10: missing historical RUB vs confirmed zero', async () => 
 test('R02 A9 P0-02 R-02: restore adapter commits both stores and app key on invocation', async () => {
   const storage = memoryStorage();
   await db.open();
-  await initialize({});
+  await boot(storage);
   const before = await snapshot();
   const copy = backupV2();
   const { app, finance } = JSON.parse(JSON.stringify(copy));
-  await restoreLocalData(app, finance, migrateRuns(app.runs), storage);
-  assert.deepEqual(JSON.parse(storage.getItem(appKey)), copy.app);
+  await restoreLocalData(app, finance, migrateRuns(app.runs), storage, {
+    locks,
+  });
+  assert.notEqual(app.resetId, copy.app.resetId);
+  assert.deepEqual(JSON.parse(storage.getItem(appKey)), {
+    ...copy.app,
+    resetId: app.resetId,
+    schemaVersion: 1,
+    revision: 0,
+    lastOperationId: app.lastOperationId,
+  });
   assert.deepEqual((await db.sport.get('main')).data, migrateRuns([]));
   assert.deepEqual(
     (await snapshot()).operations.map((o) => o.id),

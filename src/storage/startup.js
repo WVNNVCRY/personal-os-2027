@@ -6,73 +6,34 @@ import {
   initialRevision,
   checkVersion,
 } from './database.js';
-import { APP_STORAGE_KEY } from './reset.js';
+import {
+  APP_STORAGE_KEY,
+  decode,
+  recoverLocked,
+  commitLocked,
+  checkGeneration,
+} from './recovery.js';
 import { migrate, validate } from '../finance/data.js';
 import { migrateRuns, validateSport } from '../sport/data.js';
-import { validateHabits } from '../habits/data.js';
 
-export function decode(raw) {
-  const value = JSON.parse(raw);
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    'format' in value
-  )
-    throw Error('Неверный формат общих данных');
-  if ('schemaVersion' in value) {
-    if (value.schemaVersion !== 1 || typeof value.resetId !== 'string')
-      throw Error('Неверная версия общих данных');
-    checkVersion(value);
-    for (const key of ['goals', 'tasks', 'habitTrackers'])
-      if (!Object.hasOwn(value, key)) throw Error('Неполные общие данные');
-  } else if (
-    'version' in value ||
-    'revision' in value ||
-    'lastOperationId' in value ||
-    ('resetId' in value && typeof value.resetId !== 'string') ||
-    ![
-      'goals',
-      'tasks',
-      'transactions',
-      'debts',
-      'runs',
-      'habitTrackers',
-      'theme',
-      'active',
-      'notes',
-    ].some((k) => Object.hasOwn(value, k))
-  )
-    throw Error('Неизвестный формат старых данных');
-  for (const key of [
-    'goals',
-    'tasks',
-    'transactions',
-    'debts',
-    'runs',
-    'books',
-    'habits',
-    'monthly',
-    'habitTrackers',
-  ]) {
-    if (key in value && !Array.isArray(value[key]))
-      throw Error('Повреждены общие данные');
-  }
-  validateHabits(value.habitTrackers ?? []);
-  return value;
-}
-
-async function prepare(storage, initial, recover, readOnly = false) {
+// Entry for a coordinator that already owns the exclusive Web Lock.
+export async function startupLocked(
+  storage,
+  initial,
+  recover,
+  readOnly = false,
+) {
   assertActive();
   await db.open();
   assertActive();
-  const control = await db.meta.get('control');
+  let control = await db.meta.get('control');
   if (readOnly && (control?.phase !== 'ready' || control.pending != null))
     throw Error('Без Web Locks доступно только стабильное чтение.');
   if (!control) throw Error('Отсутствует контрольная запись');
   if (control.pending != null) {
     await recover?.(control.pending);
-    throw Error('Требуется восстановление данных. Доступ приостановлен.');
+    await recoverLocked(storage);
+    control = await db.meta.get('control');
   }
   const raw = storage.getItem(APP_STORAGE_KEY);
   const app = raw === null ? null : decode(raw);
@@ -94,13 +55,15 @@ async function prepare(storage, initial, recover, readOnly = false) {
         ...initial,
         ...app,
         schemaVersion: 1,
-        resetId: app?.resetId ?? '',
+        resetId: crypto.randomUUID(),
         ...initialRevision,
+        lastOperationId: crypto.randomUUID(),
       };
   decode(JSON.stringify(next));
   const ready = control.phase === 'ready';
+  const rows = {};
   await db.transaction(
-    ready ? 'r' : 'rw',
+    'r',
     db.meta,
     db.state,
     db.sport,
@@ -123,6 +86,7 @@ async function prepare(storage, initial, recover, readOnly = false) {
           (await db.drafts.count()))
       )
         throw Error('Обнаружены существующие записи');
+      if (ready) checkGeneration(control, app, finance, sport);
       if (finance || !fresh) {
         checkVersion(finance);
         validate(finance.data);
@@ -132,34 +96,41 @@ async function prepare(storage, initial, recover, readOnly = false) {
         )
           throw Error('Неверная версия миграции');
       } else
-        await db.state.add({
+        rows.finance = {
           id: 'main',
           ...initialRevision,
           data: validate(migrate(next)),
-        });
+        };
       if (sport || ready || control.hasSport) {
         checkVersion(sport);
         validateSport(sport.data);
       } else
-        await db.sport.add({
+        rows.sport = {
           id: 'main',
           ...initialRevision,
           data: validateSport(migrateRuns(next.runs)),
-        });
-      if (!ready) {
-        await db.meta.put({
-          id: 'control',
-          phase: 'ready',
-          resetId: next.resetId,
-          pending: null,
-        });
-        assertActive();
-        if (storage.getItem(APP_STORAGE_KEY) !== raw)
-          throw Error('Общие данные изменились');
-        storage.setItem(APP_STORAGE_KEY, JSON.stringify(next));
-      }
+        };
+      rows.finance ??= finance;
+      rows.sport ??= sport;
+      if (!ready && !control.hasSport && !fresh && sport)
+        throw Error('Неожиданная спортивная запись');
     },
   );
+  if (!ready) {
+    for (const row of [rows.finance, rows.sport])
+      row.lastOperationId = next.lastOperationId;
+    await commitLocked(
+      storage,
+      control,
+      raw,
+      next,
+      rows,
+      'migration',
+      next.lastOperationId,
+    );
+  }
+  assertActive();
+
   return next;
 }
 
@@ -170,37 +141,7 @@ export async function startup({
   recover,
 }) {
   gateStartup(true);
-  if (!locks?.request) {
-    // Opening a fresh or outdated Dexie schema would itself be a write.
-    const known = await globalThis.indexedDB.databases?.();
-    if (
-      !known?.some(
-        (item) => item.name === db.name && item.version === db.verno * 10,
-      )
-    )
-      throw Error('Для запуска записи необходим Web Locks.');
-    const local = storage ?? globalThis.localStorage;
-    gateStartup(true, { locks: null, storage: local });
-    const before = local.getItem(APP_STORAGE_KEY);
-    const app = await prepare(local, initial, undefined, true);
-    if (local.getItem(APP_STORAGE_KEY) !== before)
-      throw Error('Данные изменились во время чтения');
-    assertActive();
-    gateStartup(false, { locks: null, storage: local });
-    return app;
-  }
-  return locks.request(lockName, { mode: 'exclusive' }, async () => {
-    const result = await prepare(
-      storage ?? globalThis.localStorage,
-      initial,
-      recover,
-    );
-    assertActive();
-    gateStartup(false, {
-      locks,
-      storage: storage ?? globalThis.localStorage,
-      recover,
-    });
-    return result;
-  });
+  return exclusive(locks, () =>
+    startupLocked(storage ?? globalThis.localStorage, initial, recover),
+  );
 }

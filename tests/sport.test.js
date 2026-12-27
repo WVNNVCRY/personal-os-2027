@@ -1,3 +1,4 @@
+import { boot, locks, abortCommit } from './fixtures/r05.js';
 import 'fake-indexeddb/auto';
 import {
   inspectSport,
@@ -8,7 +9,6 @@ import {
 } from './fixtures/pre-start.js';
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import Dexie from 'dexie';
 import { db } from '../src/finance/store.js';
 import { empty } from '../src/finance/core.js';
 import {
@@ -404,7 +404,7 @@ test('sport initialization is one-time, writes are atomic, conflicts use latest 
   );
 });
 test('combined backup/reset transaction protects finance, sport and LocalStorage on invalid input, storage failure or abort', async () => {
-  const values = new Map([[APP_STORAGE_KEY, 'old']]);
+  const values = new Map();
   let onWrite = () => {};
   const storage = {
     getItem: (k) => values.get(k) ?? null,
@@ -414,31 +414,34 @@ test('combined backup/reset transaction protects finance, sport and LocalStorage
     },
     removeItem: (k) => values.delete(k),
   };
-  await initialize({});
-  await initializeSport([]);
+  const app = await boot(storage);
   const sport = saveEntry(emptySport(), run(), null, null, false, now);
-  await restoreLocalData({ tasks: [] }, empty(), sport, storage);
-  assert.deepEqual(await inspectSport(), sport);
+  await restoreLocalData({ ...app, tasks: [] }, empty(), sport, storage, {
+    locks,
+  });
+  assert.deepEqual(await sportSnapshot(), sport);
   const before = await snapshot(),
     old = storage.getItem(APP_STORAGE_KEY);
-  await assert.rejects(restoreLocalData({}, empty(), { version: 9 }, storage));
+  await assert.rejects(
+    restoreLocalData({ ...app }, empty(), { version: 9 }, storage, { locks }),
+  );
   assert.equal(storage.getItem(APP_STORAGE_KEY), old);
   onWrite = () => {
     throw Error('storage fail');
   };
-  await assert.rejects(resetLocalData({}, storage));
-  assert.deepEqual(await inspectSport(), sport);
+  await assert.rejects(resetLocalData({ ...app }, storage, { locks }));
+  assert.deepEqual(await sportSnapshot(), sport);
   assert.deepEqual(await snapshot(), before);
   onWrite = () => {
     onWrite = () => {};
-    Dexie.currentTransaction.abort();
+    abortCommit();
   };
-  await assert.rejects(resetLocalData({}, storage));
+  await assert.rejects(resetLocalData({ ...app }, storage, { locks }));
   assert.equal(storage.getItem(APP_STORAGE_KEY), old);
   assert.deepEqual(await inspectSport(), sport);
   onWrite = () => {};
-  await resetLocalData({}, storage);
-  assert.deepEqual(await inspectSport(), emptySport());
+  await resetLocalData({ ...app }, storage, { locks });
+  assert.deepEqual(await sportSnapshot(), emptySport());
   assert.deepEqual(await snapshot(), empty());
 });
 

@@ -1,4 +1,6 @@
 import { financeSection } from './helpers';
+import { appKey } from '../tests/fixtures/r02.js';
+import { inspect, isolateRates } from './r05-storage';
 import { test, expect } from './fixtures';
 import { readFileSync, mkdirSync } from 'node:fs';
 
@@ -212,15 +214,22 @@ test('confirmed reset clears every section, survives reload and refreshes other 
 test('failed reset displays an error and keeps account data', async ({
   page,
 }) => {
+  await isolateRates(page.context());
   await seed(page);
-  await page.evaluate(() => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const before = await inspect(page);
+  const restoreWrites = await page.evaluateHandle((appKey) => {
     const original = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
-      if (key === 'personal-os-2027' && JSON.parse(value).resetId)
+      if (key === appKey && JSON.parse(value).resetId)
         throw Error('Test storage unavailable');
       return original.call(this, key, value);
     };
-  });
+    return () => {
+      Storage.prototype.setItem = original;
+    };
+  }, appKey);
   await page
     .getByRole('button', { name: 'Очистить данные', exact: true })
     .click();
@@ -231,6 +240,13 @@ test('failed reset displays an error and keeps account data', async ({
     'Test storage unavailable',
   );
   await page.getByRole('button', { name: 'Отмена', exact: true }).click();
+  // The rejected setItem never changed the key. Prove compensation
+  // completed before allowing the separate navigation write.
+  expect(before.rows[0][0].pending).toBeNull();
+  expect(await inspect(page)).toEqual(before);
+  await restoreWrites.evaluate((restore) => restore());
+  await restoreWrites.dispose();
   await showFinance(page);
   await expect(assets(page)).toHaveText('Нужен курс');
+  expect(errors).toEqual([]);
 });

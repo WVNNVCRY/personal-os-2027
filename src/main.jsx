@@ -16,7 +16,7 @@ import Habits from './habits/Habits';
 import { validateHabits } from './habits/core';
 import useRates from './finance/useRates';
 import ResetDataDialog from './components/ResetDataDialog';
-import { resetLocalData, restoreLocalData } from './storage/reset';
+import { replaceLocked } from './storage/reset';
 import Select from './components/Select';
 import Input from './components/Input';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -318,6 +318,24 @@ function App({ app }) {
       ),
     [],
   );
+  const replaceData = async (app, kind, finance, sport) => {
+    const operationId = crypto.randomUUID();
+    await maintain(replacementBase(), async (base) => {
+      const result = await replaceLocked({
+        app,
+        kind,
+        finance,
+        sport,
+        base,
+        operationId,
+        storage: globalThis.localStorage,
+      });
+      Object.assign(app, result.app);
+      resetVersion.current = app.resetId;
+    });
+    acceptFinance(await snapshot());
+    acceptSport(await sportSnapshot());
+  };
   const clearData = async () => {
     const cleared = {
       ...structuredClone(initial),
@@ -329,12 +347,7 @@ function App({ app }) {
       revision: 0,
       lastOperationId: null,
     };
-    await maintain(replacementBase(), async () => {
-      await resetLocalData(cleared);
-      resetVersion.current = cleared.resetId;
-    });
-    acceptFinance(await snapshot());
-    acceptSport(await sportSnapshot());
+    await replaceData(cleared, 'reset');
     setSportError('');
     latest.current = cleared;
     setData(cleared);
@@ -434,16 +447,12 @@ function App({ app }) {
           revision: 0,
           lastOperationId: null,
         };
-        await maintain(replacementBase(), async () => {
-          await restoreLocalData(
-            nextApp,
-            parsed.finance || migrate(app),
-            restoredSport,
-          );
-          resetVersion.current = nextApp.resetId;
-        });
-        acceptFinance(await snapshot());
-        acceptSport(await sportSnapshot());
+        await replaceData(
+          nextApp,
+          'replace',
+          parsed.finance || migrate(app),
+          restoredSport,
+        );
         setSportError('');
         latest.current = nextApp;
         setData(nextApp);

@@ -11,7 +11,7 @@ import {
 } from './database.js';
 import { version, matchesBase } from './contracts.js';
 import { APP_STORAGE_KEY } from './reset.js';
-import { decode } from './startup.js';
+import { decode } from './recovery.js';
 
 const tableFor = (area) =>
   area === 'finance' ? db.state : area === 'sport' ? db.sport : undefined;
