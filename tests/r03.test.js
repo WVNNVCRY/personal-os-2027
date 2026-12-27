@@ -27,8 +27,21 @@ const storage = {
     raw = value;
   },
 };
-const start = (options = {}) =>
-  startup({ storage, locks, initial: legacyApp(), ...options });
+const start = (options = {}) => {
+  let starting = true;
+  const manager = {
+    request(name, options, run) {
+      if (starting) {
+        starting = false;
+        return locks.request(name, options, run);
+      }
+      assert.equal(name, 'personal-os-2027:data');
+      assert.equal(options.mode, 'shared');
+      return run();
+    },
+  };
+  return startup({ storage, locks: manager, initial: legacyApp(), ...options });
+};
 afterEach(async () => {
   raw = null;
   await db.delete();

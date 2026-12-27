@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { liveQuery } from 'dexie';
+
 import { Eye, EyeOff } from 'lucide-react';
 import FinanceHelp, { HelpButton, HelpLink } from './FinanceHelp.jsx';
 import FinanceDialog from '../components/FinanceDialog';
@@ -72,17 +72,19 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
   const saving = useRef(false),
     editOpener = useRef(null),
     deleteOpener = useRef(null);
+  const formOpen = !!(
+    accountWindow ||
+    editWindow ||
+    deleteWindow ||
+    createAccount ||
+    createOperation ||
+    categoryModalOpen
+  );
+  const baseline = useRef(null);
   useEffect(() => {
-    const subscription = liveQuery(() => snapshot()).subscribe({
-      next(current) {
-        if (current && !saving.current) onChange(current);
-      },
-      error() {
-        E('Не удалось обновить финансовые данные. Перезагрузите страницу.');
-      },
-    });
-    return () => subscription.unsubscribe();
-  }, [onChange]);
+    if (!formOpen) baseline.current = null;
+    else baseline.current ??= s;
+  }, [formOpen, s]);
   if (!s) return <p>Открытие IndexedDB…</p>;
   const b = balances(s),
     hidden = !!s.preferences?.hideAmounts;
@@ -92,16 +94,25 @@ function FinanceContent({ state: s, onChange, rateStatus }) {
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() + 30);
   const planned = plannedPayments(s, cutoff.toLocaleDateString('en-CA'));
-  const apply = async (fn) => {
+  const apply = async (fn, source = baseline.current ?? s, onConflict) => {
     if (saving.current) return false;
     saving.current = true;
     Busy(true);
     try {
-      const next = await mutate(fn);
+      const next = await mutate(fn, source);
+      baseline.current = next;
       onChange(next);
       E('');
       return true;
     } catch (error) {
+      if (
+        error.status === 'conflict' &&
+        error.current &&
+        error.code === 'stale_base'
+      ) {
+        if (formOpen) baseline.current = error.current;
+        onConflict?.(error.current);
+      }
       try {
         const current = await snapshot();
         if (current) onChange(current);

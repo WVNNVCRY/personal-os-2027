@@ -1,9 +1,13 @@
 import 'fake-indexeddb/auto';
+import {
+  inspectFinance as snapshot,
+  initialize,
+} from './fixtures/pre-start.js';
 import { restoreLocalData } from '../src/storage/reset.js';
 import { migrateRuns } from '../src/sport/core.js';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { db, initialize, snapshot } from '../src/finance/store.js';
+import { db } from '../src/finance/store.js';
 import { balances, empty } from '../src/finance/core.js';
 import {
   backupV2,

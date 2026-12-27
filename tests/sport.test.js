@@ -1,8 +1,15 @@
 import 'fake-indexeddb/auto';
+import {
+  inspectSport,
+  inspectFinance as snapshot,
+  initialize,
+  initializeSport,
+  ready,
+} from './fixtures/pre-start.js';
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import Dexie from 'dexie';
-import { db, initialize, snapshot } from '../src/finance/store.js';
+import { db } from '../src/finance/store.js';
 import { empty } from '../src/finance/core.js';
 import {
   emptySport,
@@ -18,11 +25,7 @@ import {
   queryWorkouts,
   summary,
 } from '../src/sport/core.js';
-import {
-  initializeSport,
-  sportSnapshot,
-  mutateSport,
-} from '../src/sport/store.js';
+import { sportSnapshot, mutateSport } from '../src/sport/store.js';
 import {
   restoreLocalData,
   resetLocalData,
@@ -363,6 +366,7 @@ test('sport initialization is one-time, writes are atomic, conflicts use latest 
   const first = await initializeSport(legacy);
   assert.equal(first.workouts.length, 1);
   assert.deepEqual(await initializeSport([...legacy, ...legacy]), first);
+  await ready();
   assert.deepEqual(await sportSnapshot(), first);
   await assert.rejects(
     mutateSport(() => {
@@ -388,7 +392,11 @@ test('sport initialization is one-time, writes are atomic, conflicts use latest 
     /другой вкладке/,
   );
   await db.sport.clear();
-  assert.equal(await sportSnapshot(), undefined);
+  await assert.rejects(sportSnapshot());
+  await assert.rejects(mutateSport((s) => s));
+  assert.equal(await db.sport.count(), 0);
+  await db.delete();
+  await ready();
   assert.equal(
     (await mutateSport((s) => saveEntry(s, run(), null, null, false, now)))
       .workouts.length,
@@ -410,7 +418,7 @@ test('combined backup/reset transaction protects finance, sport and LocalStorage
   await initializeSport([]);
   const sport = saveEntry(emptySport(), run(), null, null, false, now);
   await restoreLocalData({ tasks: [] }, empty(), sport, storage);
-  assert.deepEqual(await sportSnapshot(), sport);
+  assert.deepEqual(await inspectSport(), sport);
   const before = await snapshot(),
     old = storage.getItem(APP_STORAGE_KEY);
   await assert.rejects(restoreLocalData({}, empty(), { version: 9 }, storage));
@@ -419,7 +427,7 @@ test('combined backup/reset transaction protects finance, sport and LocalStorage
     throw Error('storage fail');
   };
   await assert.rejects(resetLocalData({}, storage));
-  assert.deepEqual(await sportSnapshot(), sport);
+  assert.deepEqual(await inspectSport(), sport);
   assert.deepEqual(await snapshot(), before);
   onWrite = () => {
     onWrite = () => {};
@@ -427,10 +435,10 @@ test('combined backup/reset transaction protects finance, sport and LocalStorage
   };
   await assert.rejects(resetLocalData({}, storage));
   assert.equal(storage.getItem(APP_STORAGE_KEY), old);
-  assert.deepEqual(await sportSnapshot(), sport);
+  assert.deepEqual(await inspectSport(), sport);
   onWrite = () => {};
   await resetLocalData({}, storage);
-  assert.deepEqual(await sportSnapshot(), emptySport());
+  assert.deepEqual(await inspectSport(), emptySport());
   assert.deepEqual(await snapshot(), empty());
 });
 

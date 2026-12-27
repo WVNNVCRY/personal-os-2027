@@ -32,7 +32,13 @@ export default function Sports({ state, onChange, error: loadError, onRetry }) {
     if (saving.current) return;
     if (!modal) opener.current = document.activeElement;
     E('');
-    M({ mode, entry, type, token: crypto.randomUUID() });
+    M({
+      mode,
+      entry,
+      type,
+      source: modal?.source ?? state,
+      token: crypto.randomUUID(),
+    });
   };
   const close = () => {
     if (!saving.current) {
@@ -46,10 +52,12 @@ export default function Sports({ state, onChange, error: loadError, onRetry }) {
     B(true);
     E('');
     try {
-      const next = await mutateSport(fn);
+      const next = await mutateSport(fn, modal?.source ?? state);
       onChange(next);
       return next;
     } catch (e) {
+      if (e.code === 'stale_base' && e.current)
+        M((m) => m && { ...m, source: e.current });
       try {
         const latest = await sportSnapshot();
         if (latest) onChange(latest);

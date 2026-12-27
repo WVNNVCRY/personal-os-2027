@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto';
+import { ready } from './fixtures/pre-start.js';
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { db, initialize, mutate, snapshot } from '../src/finance/store.js';
+import { db, mutate, snapshot } from '../src/finance/store.js';
 import { empty } from '../src/finance/core.js';
 import { refreshRates } from '../src/finance/rates-service.js';
 import {
@@ -21,7 +22,7 @@ const body = () => ({
 const response = () => ({ ok: true, json: async () => body() });
 beforeEach(async () => {
   await db.open();
-  await initialize({});
+  await ready();
 });
 afterEach(async () => {
   await db.delete();
@@ -129,4 +130,156 @@ test('manual mode and request cooldown do not call providers', async () => {
     now: () => time + 1000,
   });
   assert.equal(result.updated, false);
+});
+
+test('R04 A-03 late response from a prior generation cannot reuse a matching mode and request ID', async () => {
+  const started = Promise.withResolvers(),
+    reply = Promise.withResolvers();
+  const pending = refreshRates({
+    force: true,
+    now: () => time,
+    fetcher: () => {
+      started.resolve();
+      return reply.promise;
+    },
+  });
+  await started.promise;
+  const claim = await db.state.get('main');
+  const { storage } = await import('./fixtures/pre-start.js');
+  const { appKey } = await import('./fixtures/r02.js');
+  const app = JSON.parse(storage.getItem(appKey));
+  const resetId = 'synthetic-replacement';
+  await db.meta.update('control', { resetId });
+  storage.setItem(appKey, JSON.stringify({ ...app, resetId }));
+  reply.resolve(response());
+  const result = await pending;
+  assert.equal(result.updated, false);
+  assert.deepEqual(await db.state.get('main'), claim);
+});
+
+// A-03. The UI queued a refresh on the old snapshot. Before its first
+// transaction runs, replacement clears fx and returns auto mode to the default.
+test('R04 the very first FX claim after Reset refuses the previous screen generation', async () => {
+  const source = await snapshot();
+  const { storage } = await import('./fixtures/pre-start.js');
+  const { appKey } = await import('./fixtures/r02.js');
+  const resetId = crypto.randomUUID();
+  const app = { ...JSON.parse(storage.getItem(appKey)), resetId };
+  const row = { id: 'main', data: empty(), revision: 0, lastOperationId: null };
+  await db.transaction('rw', db.meta, db.state, async () => {
+    await db.meta.update('control', { resetId });
+    await db.state.put(row);
+    storage.setItem(appKey, JSON.stringify(app));
+  });
+  let calls = 0;
+  const result = await refreshRates({
+    source,
+    force: true,
+    now: () => time,
+    fetcher: () => {
+      calls++;
+      throw Error('synthetic offline');
+    },
+  });
+  assert.equal(result.updated, false);
+  assert.equal(calls, 0);
+  assert.deepEqual(await db.state.get('main'), row);
+});
+
+test('R04 a late provider failure after Reset does not stamp fx.error or advance revision', async () => {
+  const started = Promise.withResolvers(),
+    reply = Promise.withResolvers();
+  const pending = refreshRates({
+    force: true,
+    now: () => time,
+    fetcher: () => {
+      started.resolve();
+      return reply.promise;
+    },
+  });
+  await started.promise;
+  const { storage } = await import('./fixtures/pre-start.js');
+  const { appKey } = await import('./fixtures/r02.js');
+  const resetId = crypto.randomUUID();
+  const row = { id: 'main', data: empty(), revision: 0, lastOperationId: null };
+  await db.meta.update('control', { resetId });
+  await db.state.put(row);
+  storage.setItem(
+    appKey,
+    JSON.stringify({ ...JSON.parse(storage.getItem(appKey)), resetId }),
+  );
+  reply.reject(Error('synthetic timeout'));
+  const result = await pending;
+  assert.equal(result.updated, false);
+  assert.deepEqual(await db.state.get('main'), row);
+});
+
+test('R04 the initial rate transaction refuses a changed token even before the provider opens', async () => {
+  const source = await snapshot();
+  await mutate((current) => ({
+    ...current,
+    fx: { ...current.fx, mode: 'auto', revision: 'newer-request' },
+  }));
+  const before = await db.state.get('main');
+  let attempts = 0;
+  const result = await refreshRates({
+    source,
+    force: true,
+    now: () => time,
+    fetcher: () => {
+      attempts++;
+      return response();
+    },
+  });
+  assert.equal(result.updated, false);
+  assert.equal(attempts, 0);
+  assert.deepEqual(await db.state.get('main'), before);
+});
+
+test('R04 an outstanding provider request in a retired generation cannot absorb a fresh manual request', async () => {
+  const previous = await snapshot();
+  const started = Promise.withResolvers(),
+    reply = Promise.withResolvers();
+  const old = refreshRates({
+    source: previous,
+    force: true,
+    now: () => time,
+    fetcher: () => {
+      started.resolve();
+      return reply.promise;
+    },
+  });
+  await started.promise;
+  const { storage } = await import('./fixtures/pre-start.js');
+  const { appKey } = await import('./fixtures/r02.js');
+  const resetId = crypto.randomUUID();
+  await db.meta.update('control', { resetId });
+  await db.state.put({
+    id: 'main',
+    data: empty(),
+    revision: 0,
+    lastOperationId: null,
+  });
+  storage.setItem(
+    appKey,
+    JSON.stringify({ ...JSON.parse(storage.getItem(appKey)), resetId }),
+  );
+  const source = await snapshot();
+  const current = refreshRates({
+    source,
+    force: true,
+    now: () => time,
+    fetcher: async () => response(),
+  });
+  try {
+    assert.notEqual(current, old);
+    const latest = await current;
+    assert.equal(latest.updated, true);
+  } finally {
+    reply.reject(Error('synthetic offline'));
+  }
+  const before = await db.state.get('main');
+  assert.equal((await old).updated, false);
+  assert.deepEqual(await db.state.get('main'), before);
+  assert.equal(before.revision, 2);
 });

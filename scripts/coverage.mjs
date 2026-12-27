@@ -13,6 +13,7 @@ const result = spawnSync(
     '--test-coverage-include=src/finance/debts.js',
     '--test-coverage-include=src/finance/store.js',
     '--test-coverage-include=src/storage/reset.js',
+    '--test-coverage-include=src/storage/protocol.js',
     '--test-coverage-include=src/habits/core.js',
     '--test-coverage-include=src/sport/core.js',
     '--test-coverage-include=src/sport/store.js',

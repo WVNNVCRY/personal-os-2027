@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import Input from '../components/Input';
 import Select from '../components/Select';
 import { operationCurrency, valueHistorical, valuationAmount } from './core';
 export default function HistoricalValuation({ state, apply }) {
+  const editing = useRef(null);
   const operations = state.operations.filter(
       (o) => o.rub === null || (o.type === 'repayment' && o.cashRub === null),
     ),
@@ -22,10 +23,22 @@ export default function HistoricalValuation({ state, apply }) {
       </p>
       <form
         key={op.id}
+        onInput={() => {
+          editing.current ??= state;
+        }}
         onSubmit={async (e) => {
           e.preventDefault();
           const f = Object.fromEntries(new FormData(e.currentTarget));
-          await apply((s) => valueHistorical(s, op.id, f.rate, f.cashRate));
+          if (
+            await apply(
+              (s) => valueHistorical(s, op.id, f.rate, f.cashRate),
+              editing.current ?? state,
+              (latest) => {
+                editing.current = latest;
+              },
+            )
+          )
+            editing.current = null;
         }}
       >
         <div className="finance-fields">
@@ -34,7 +47,10 @@ export default function HistoricalValuation({ state, apply }) {
             <Select
               aria-label="Историческая операция"
               value={op.id}
-              onChange={(e) => S(e.target.value)}
+              onChange={(e) => {
+                editing.current = null;
+                S(e.target.value);
+              }}
             >
               {operations.map((o) => (
                 <option key={o.id} value={o.id}>
