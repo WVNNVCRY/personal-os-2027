@@ -302,6 +302,11 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
     [menu, M] = useState(null),
     [preview, Preview] = useState(null),
     [previewError, PreviewError] = useState('');
+  const baseline = useRef(null);
+  useEffect(() => {
+    if (!view) baseline.current = null;
+    else baseline.current ??= s;
+  }, [view, s]);
   const saving = useRef(false),
     section = useRef(null),
     opener = useRef(null),
@@ -346,11 +351,16 @@ export default function Debts({ state: s, onChange, onDialogChange }) {
     B(true);
     E('');
     try {
-      const next = await mutate(fn);
+      const next = await mutate(fn, baseline.current ?? s);
+      baseline.current = next;
       onChange(next);
       if (notice) V((v) => ({ ...v, screen: 'details', notice }));
       return next;
     } catch (e) {
+      if (e.code === 'stale_base' && e.current) {
+        baseline.current = e.current;
+        onChange(e.current);
+      }
       E(e.message);
       return null;
     } finally {

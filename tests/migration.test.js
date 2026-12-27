@@ -1,8 +1,9 @@
 import 'fake-indexeddb/auto';
+import { inspectFinance, initialize, ready } from './fixtures/pre-start.js';
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import Dexie from 'dexie';
-import { db, initialize, snapshot, mutate } from '../src/finance/store.js';
+import { db, snapshot, mutate } from '../src/finance/store.js';
 import {
   empty,
   balances,
@@ -93,9 +94,10 @@ test('schema upgrade closes clients, persists RUB atomically and old-format writ
     }),
   );
   old.close();
-  const before = await snapshot();
+  const before = await inspectFinance();
   await initialize({});
-  assert.deepEqual(await snapshot(), before);
+  assert.deepEqual(await inspectFinance(), before);
+  await ready();
   await mutate((s) => valueHistorical(s, 'pay', '120', '96'));
   const valued = await snapshot();
   assert.equal(valued.operations.find((o) => o.id === 'pay').rub, 120000);

@@ -1,8 +1,12 @@
 import 'fake-indexeddb/auto';
+import {
+  inspectFinance as snapshot,
+  initialize,
+} from './fixtures/pre-start.js';
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import Dexie from 'dexie';
-import { db, initialize, snapshot } from '../src/finance/store.js';
+import { db } from '../src/finance/store.js';
 import { empty } from '../src/finance/core.js';
 import {
   APP_STORAGE_KEY,

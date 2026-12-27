@@ -1,5 +1,5 @@
 import { HelpLink } from './FinanceHelp.jsx';
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { RefreshCw, WifiOff } from 'lucide-react';
 import Input from '../components/Input';
 import Select from '../components/Select';
@@ -35,12 +35,23 @@ export default function RatesPanel({ state, onChange, status }) {
     (!current.asOf ||
       Date.now() >= (current.nextUpdateAt || current.fetchedAt + DAY));
   const source = SOURCES.find((source) => source.id === current?.source);
-  const save = async (fn) => {
+  const inputBase = useRef(null);
+  const saving = useRef(false);
+  const save = async (fn, source = state) => {
+    if (saving.current) return;
+    saving.current = true;
     try {
-      onChange(await mutate(fn));
+      onChange(await mutate(fn, source));
+      inputBase.current = null;
       setError('');
     } catch (error) {
+      if (error.code === 'stale_base' && error.current) {
+        inputBase.current = error.current;
+        onChange(error.current);
+      }
       setError(error.message);
+    } finally {
+      saving.current = false;
     }
   };
   return (
@@ -72,9 +83,10 @@ export default function RatesPanel({ state, onChange, status }) {
         <Select
           aria-label="Режим курсов"
           value={mode}
-          onChange={(event) =>
-            save((current) => setRateMode(current, event.target.value))
-          }
+          onChange={(event) => {
+            const mode = event.target.value;
+            save((current) => setRateMode(current, mode));
+          }}
         >
           <option value="auto">Автоматически</option>
           <option value="manual">Вручную</option>
@@ -142,15 +154,19 @@ export default function RatesPanel({ state, onChange, status }) {
       )}
       {mode === 'manual' && (
         <form
-          key={state.fx?.revision || 'manual'}
+          onInput={() => {
+            inputBase.current ??= state;
+          }}
           className="rates-manual"
           onSubmit={(event) => {
             event.preventDefault();
             const values = Object.fromEntries(
               new FormData(event.currentTarget),
             );
-            save((current) =>
-              setManualQuotes(current, { USD: values.USD, EUR: values.EUR }),
+            save(
+              (current) =>
+                setManualQuotes(current, { USD: values.USD, EUR: values.EUR }),
+              inputBase.current ?? state,
             );
           }}
         >
@@ -187,13 +203,17 @@ export default function RatesPanel({ state, onChange, status }) {
       <details className="rates-other">
         <summary>Другие валюты — ручной ввод</summary>
         <form
+          onInput={() => {
+            inputBase.current ??= state;
+          }}
           onSubmit={(event) => {
             event.preventDefault();
             const values = Object.fromEntries(
               new FormData(event.currentTarget),
             );
-            save((current) =>
-              setOtherQuote(current, values.currency, values.rub),
+            save(
+              (current) => setOtherQuote(current, values.currency, values.rub),
+              inputBase.current ?? state,
             );
           }}
         >

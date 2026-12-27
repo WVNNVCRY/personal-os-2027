@@ -1,12 +1,14 @@
 import { validateSport } from '../sport/data.js';
 import Dexie from 'dexie';
 import { validate, upgradeFinance } from '../finance/data.js';
+export const lockName = 'personal-os-2027:data';
 export const db = new Dexie('personal-os-finance-v2');
 db.version(1).stores({ state: 'id' });
 // Schema bump closes old-bundle connections before migrating the shared row.
 db.version(2)
   .stores({ state: 'id' })
   .upgrade(async (transaction) => {
+    requireUpgradeLock();
     const row = await transaction.table('state').get('main');
     if (row)
       await transaction
@@ -19,6 +21,7 @@ const addingSport = new WeakSet();
 db.version(3)
   .stores({ state: 'id', sport: 'id' })
   .upgrade((tx) => {
+    requireUpgradeLock();
     addingSport.add(tx.idbtrans);
   });
 
@@ -40,10 +43,25 @@ let stopped;
 let gated = false;
 
 // Close command access before lock acquisition, including denied or failed starts.
-export function gateStartup(active) {
+let platform;
+export function getPlatform() {
+  return (
+    platform ?? {
+      locks: globalThis.navigator?.locks,
+      storage: globalThis.localStorage,
+    }
+  );
+}
+export function gateStartup(active, environment) {
+  platform = environment;
   gated = active;
 }
 
+// A null manager is retained deliberately on read-only opens.
+function requireUpgradeLock() {
+  if (platform?.locks === null)
+    throw Error('Для обновления базы необходим Web Locks.');
+}
 export function assertActive() {
   if (stopped) throw stopped;
 }
@@ -55,13 +73,15 @@ db.on('versionchange', () => {
 db.on('blocked', () => {
   stopped = Error('Закройте другие вкладки приложения и повторите запуск.');
 });
-db.on('populate', (tx) =>
-  tx.table('meta').add({ id: 'control', phase: 'fresh' }),
-);
+db.on('populate', (tx) => {
+  requireUpgradeLock();
+  return tx.table('meta').add({ id: 'control', phase: 'fresh' });
+});
 
 db.version(4)
   .stores({ meta: 'id', drafts: 'id' })
   .upgrade(async (tx) => {
+    requireUpgradeLock();
     assertActive();
     const state = tx.table('state');
     const sport = tx.table('sport');
@@ -87,20 +107,25 @@ db.version(4)
       .add({ id: 'control', phase: 'upgrade', hasSport: !!activity });
   });
 
-// Old adapter entry points may run during bootstrap, never recreate a ready row.
-export async function checkAccess() {
+// The caller supplies the Dexie transaction. Ready rows must already exist.
+export async function checkAccess({ allowPending = false } = {}) {
   assertActive();
   if (gated) throw Error('Запуск не завершён');
   const control = await db.meta.get('control');
   if (
     !control ||
-    control.pending != null ||
+    (!allowPending && control.pending != null) ||
     !['fresh', 'upgrade', 'ready'].includes(control.phase)
   )
     throw Error('Доступ к данным приостановлен');
+  // A replacement may have interrupted a row update. Let the lock owner
+  // handle its marker before interpreting any affected row or common key.
+  if (allowPending && control.pending != null) return control;
   if (control.phase === 'ready') {
     checkVersion(await db.state.get('main'));
     checkVersion(await db.sport.get('main'));
   }
   return control;
 }
+
+export { createWriter, read, baseOf } from './protocol.js';

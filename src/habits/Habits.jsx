@@ -142,7 +142,7 @@ function Clock({ value }) {
     </div>
   );
 }
-export default function Habits({ items, onChange }) {
+export default function Habits({ items, onChange, source }) {
   const [now, setNow] = useState(Date.now),
     [view, setView] = useState(null),
     [error, setError] = useState(''),
@@ -167,23 +167,30 @@ export default function Habits({ items, onChange }) {
     if (!view) opener.current = document.activeElement;
     setError('');
     setNotice('');
-    setView({ screen, id, date });
+    setView({ screen, id, date, source });
   };
   const close = () => {
     setView(null);
     setError('');
   };
-  const run = (fn, message, dismiss = false) => {
+  const submitting = useRef(false);
+  const run = async (fn, message, dismiss = false) => {
+    if (submitting.current) return false;
+    submitting.current = true;
     try {
-      const next = fn(items);
-      onChange(next);
+      const saved = await onChange(fn, view?.source ?? source);
+      if (view) setView((v) => v && { ...v, source: saved });
       setError('');
       setNotice(message);
       if (dismiss) setView(null);
       return true;
     } catch (e) {
+      if (e.code === 'stale_base' && e.current)
+        setView((v) => v && { ...v, source: e.current });
       setError(e.message);
       return false;
+    } finally {
+      submitting.current = false;
     }
   };
   const restoreFocus = () =>
@@ -194,13 +201,13 @@ export default function Habits({ items, onChange }) {
       <HabitForm
         key={habit?.id || 'new'}
         habit={habit}
-        onSubmit={(fields) => {
+        onSubmit={async (fields) => {
           if (
-            run(
+            (await run(
               (list) => saveHabit(list, fields, habit?.id),
               habit ? 'Привычка обновлена' : 'Привычка создана',
               true,
-            ) &&
+            )) &&
             !habit
           )
             setFilter('all');
@@ -262,7 +269,7 @@ export default function Habits({ items, onChange }) {
           </p>
           <form
             className="habit-form"
-            key={date + ':' + (habit.logs[date] || 0)}
+            key={date}
             onSubmit={(e) => {
               e.preventDefault();
               const f = new FormData(e.currentTarget);

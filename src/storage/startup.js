@@ -1,5 +1,6 @@
 import {
   db,
+  lockName,
   gateStartup,
   assertActive,
   initialRevision,
@@ -10,7 +11,7 @@ import { migrate, validate } from '../finance/data.js';
 import { migrateRuns, validateSport } from '../sport/data.js';
 import { validateHabits } from '../habits/data.js';
 
-function decode(raw) {
+export function decode(raw) {
   const value = JSON.parse(raw);
   if (
     !value ||
@@ -61,11 +62,13 @@ function decode(raw) {
   return value;
 }
 
-async function prepare(storage, initial, recover) {
+async function prepare(storage, initial, recover, readOnly = false) {
   assertActive();
   await db.open();
   assertActive();
   const control = await db.meta.get('control');
+  if (readOnly && (control?.phase !== 'ready' || control.pending != null))
+    throw Error('Без Web Locks доступно только стабильное чтение.');
   if (!control) throw Error('Отсутствует контрольная запись');
   if (control.pending != null) {
     await recover?.(control.pending);
@@ -167,19 +170,37 @@ export async function startup({
   recover,
 }) {
   gateStartup(true);
-  if (!locks?.request) throw Error('Для запуска записи необходим Web Locks.');
-  return locks.request(
-    'personal-os-2027:data',
-    { mode: 'exclusive' },
-    async () => {
-      const result = await prepare(
-        storage ?? globalThis.localStorage,
-        initial,
-        recover,
-      );
-      assertActive();
-      gateStartup(false);
-      return result;
-    },
-  );
+  if (!locks?.request) {
+    // Opening a fresh or outdated Dexie schema would itself be a write.
+    const known = await globalThis.indexedDB.databases?.();
+    if (
+      !known?.some(
+        (item) => item.name === db.name && item.version === db.verno * 10,
+      )
+    )
+      throw Error('Для запуска записи необходим Web Locks.');
+    const local = storage ?? globalThis.localStorage;
+    gateStartup(true, { locks: null, storage: local });
+    const before = local.getItem(APP_STORAGE_KEY);
+    const app = await prepare(local, initial, undefined, true);
+    if (local.getItem(APP_STORAGE_KEY) !== before)
+      throw Error('Данные изменились во время чтения');
+    assertActive();
+    gateStartup(false, { locks: null, storage: local });
+    return app;
+  }
+  return locks.request(lockName, { mode: 'exclusive' }, async () => {
+    const result = await prepare(
+      storage ?? globalThis.localStorage,
+      initial,
+      recover,
+    );
+    assertActive();
+    gateStartup(false, {
+      locks,
+      storage: storage ?? globalThis.localStorage,
+      recover,
+    });
+    return result;
+  });
 }

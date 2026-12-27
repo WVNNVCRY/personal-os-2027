@@ -76,6 +76,11 @@ test('repeat marks, undo, historical correction, streak and edit survive reload'
   ).toBeDisabled();
   await d.getByLabel('Название', { exact: true }).fill('Читать книги');
   await d.getByRole('button', { name: 'Сохранить привычку' }).click();
+  // A click can finish while the revision check is still waiting for IndexedDB.
+  await expect(
+    page.getByText('Привычка обновлена', { exact: true }),
+  ).toBeVisible();
+  await expect(card(page, 'Читать книги')).toBeVisible();
   await page.reload();
   await expect(
     metric(card(page, 'Читать книги'), 'Всего повторений'),

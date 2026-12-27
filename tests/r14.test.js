@@ -1,5 +1,6 @@
 import 'fake-indexeddb/auto';
-import { test, afterEach } from 'node:test';
+import { ready } from './fixtures/pre-start.js';
+import { test, afterEach, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   add,
@@ -35,8 +36,9 @@ function create(state, balance, currency = 'RUB') {
     date: '2026-01-01',
   });
 }
+beforeEach(ready);
 afterEach(async () => {
-  if (db.isOpen()) await db.state.clear();
+  await db.delete();
 });
 
 test('R14 F-01: USD movements, reconciliation and a single neutral transfer survive reread', async () => {

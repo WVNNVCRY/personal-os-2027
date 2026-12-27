@@ -1,19 +1,22 @@
 import { startup } from './storage/startup.js';
-import { db } from './storage/database.js';
+import { db, getPlatform } from './storage/database.js';
 import Sports from './sport/Sports.jsx';
-import { emptySport, migrateRuns, validateSport } from './sport/core.js';
-import { initializeSport, sportSnapshot } from './sport/store.js';
-import { liveQuery } from 'dexie';
+import { migrateRuns, validateSport } from './sport/core.js';
+import { sportSnapshot } from './sport/store.js';
+import {
+  subscribe,
+  execute,
+  unwrap,
+  baseOf,
+  maintain,
+  readBundle,
+} from './storage/protocol.js';
+import { version } from './storage/contracts.js';
 import Habits from './habits/Habits';
 import { validateHabits } from './habits/core';
 import useRates from './finance/useRates';
 import ResetDataDialog from './components/ResetDataDialog';
-import {
-  APP_STORAGE_KEY,
-  readResetId,
-  resetLocalData,
-  restoreLocalData,
-} from './storage/reset';
+import { resetLocalData, restoreLocalData } from './storage/reset';
 import Select from './components/Select';
 import Input from './components/Input';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -65,7 +68,7 @@ import './style.css';
 import './components/controls.css';
 import './finance/entities.css';
 import FinanceV2 from './finance/Finance';
-import { snapshot, mutate } from './finance/store';
+import { snapshot } from './finance/store';
 import { balances, rub, migrate, currentTotals } from './finance/core';
 
 const initial = {
@@ -204,64 +207,117 @@ const money = (n) =>
 const today = () => new Date().toISOString().slice(0, 10);
 function App({ app }) {
   const [data, setData] = useState(app);
-  const firstRender = useRef(true);
+  const [storageIssue, setStorageIssue] = useState(false);
+  const [replaced, setReplaced] = useState(false);
+  const edited = useRef(null);
+  useEffect(() => {
+    const remember = (event) => {
+      edited.current = event.target.closest('form,[role="dialog"],.modal');
+    };
+    document.addEventListener('input', remember, true);
+    return () => document.removeEventListener('input', remember, true);
+  }, []);
+  const latest = useRef(app);
   const resetVersion = useRef(data.resetId || '');
   const [finance, setFinance] = useState(null);
   const [sport, setSport] = useState(null);
   const [sportError, setSportError] = useState('');
   const openSport = () =>
-    initializeSport(data.runs)
+    sportSnapshot()
       .then((x) => {
-        setSport(x);
+        acceptSport(x);
         setSportError('');
       })
       .catch((e) => setSportError(e.message));
+  const refreshFinance = React.useCallback((value) => acceptFinance(value), []);
+  function acceptFinance(next) {
+    setFinance((old) => newer(old, next));
+  }
+  function acceptSport(next) {
+    setSport((old) => newer(old, next));
+  }
+  function newer(old, next) {
+    const a = baseOf(old),
+      b = baseOf(next);
+    if (!b || b.resetId !== resetVersion.current) return old;
+    if (
+      a &&
+      a.resetId === b.resetId &&
+      !Object.keys(b.revisions).some((k) => b.revisions[k] > a.revisions[k])
+    )
+      return old;
+    return next;
+  }
+  const rateStatus = useRates(
+    getPlatform().locks?.request ? finance : null,
+    refreshFinance,
+  );
   useEffect(() => {
-    let subscription;
-    initializeSport(data.runs)
-      .then(() => {
-        subscription = liveQuery(() => sportSnapshot()).subscribe({
-          next: (x) => {
-            if (x) setSport(x);
-          },
-          error: (e) => setSportError(e.message),
-        });
-      })
-      .catch((e) => setSportError(e.message));
-    return () => subscription?.unsubscribe();
+    const stopFinance = subscribe(
+      'finance',
+      null,
+      (_, value) => acceptFinance(value),
+      (e) => notify(e.message),
+    );
+    const stopSport = subscribe(
+      'sport',
+      null,
+      (_, value) => acceptSport(value),
+      (e) => setSportError(e.message),
+    );
+    return () => {
+      stopFinance();
+      stopSport();
+    };
   }, []);
-  const rateStatus = useRates(finance, setFinance);
-  useEffect(() => {
-    snapshot()
-      .then(setFinance)
-      .catch((e) => alert('Финансовая база: ' + e.message));
-  }, []);
+  const replacementBase = () => {
+    const f = baseOf(finance),
+      s = baseOf(sport);
+    if (!f || !s || f.resetId !== data.resetId || s.resetId !== data.resetId)
+      throw Error('Обновите данные перед заменой');
+    return version(data.resetId, {
+      app: data.revision,
+      finance: f.revisions.finance,
+      sport: s.revisions.sport,
+    });
+  };
   const [modal, setModal] = useState(null);
   const [query, setQuery] = useState('');
   const [toast, setToast] = useState('');
   useEffect(() => {
-    if (
-      readResetId(localStorage.getItem(APP_STORAGE_KEY)) !==
-      resetVersion.current
-    ) {
+    document.documentElement.dataset.theme = data.theme;
+  }, [data.theme]);
+  const receive = (next, navigate = false) => {
+    const current = latest.current;
+    if (next.resetId !== resetVersion.current) {
+      if (edited.current?.isConnected) {
+        setReplaced(true);
+        return;
+      }
       window.location.reload();
       return;
     }
-    if (firstRender.current) firstRender.current = false;
-    else localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(data));
-    document.documentElement.dataset.theme = data.theme;
-  }, [data]);
-  useEffect(() => {
-    const syncReset = (event) => {
-      if (
-        event.key === APP_STORAGE_KEY &&
-        readResetId(event.newValue) !== resetVersion.current
-      )
-        window.location.reload();
-    };
-    window.addEventListener('storage', syncReset);
-    return () => window.removeEventListener('storage', syncReset);
-  }, []);
+    if (
+      next.revision < current.revision ||
+      (!navigate && next.revision === current.revision)
+    )
+      return;
+    latest.current = next;
+    setData((old) => (navigate ? next : { ...next, active: old.active }));
+  };
+  useEffect(
+    () =>
+      subscribe(
+        'app',
+        null,
+        (_, next) => receive(next),
+        (error) => {
+          if (error.storage === 'app') setStorageIssue(true);
+          else notify(error.message);
+        },
+      ),
+    [],
+  );
   const clearData = async () => {
     const cleared = {
       ...structuredClone(initial),
@@ -273,52 +329,79 @@ function App({ app }) {
       revision: 0,
       lastOperationId: null,
     };
-    const clearedFinance = await resetLocalData(cleared);
-    resetVersion.current = cleared.resetId;
-    setFinance(clearedFinance);
-    setSport(emptySport());
+    await maintain(replacementBase(), async () => {
+      await resetLocalData(cleared);
+      resetVersion.current = cleared.resetId;
+    });
+    acceptFinance(await snapshot());
+    acceptSport(await sportSnapshot());
     setSportError('');
+    latest.current = cleared;
     setData(cleared);
     setModal(null);
     setQuery('');
     notify('Данные очищены');
   };
-  const update = (k, v) => setData((d) => ({ ...d, [k]: v }));
-  const changeHabits = (items) => {
-    validateHabits(items);
-    if (
-      readResetId(localStorage.getItem(APP_STORAGE_KEY)) !==
-      resetVersion.current
-    )
-      throw Error(
-        'Данные изменились в другой вкладке. Перезагрузите страницу.',
-      );
-    const next = { ...data, habitTrackers: items };
-    // Confirm persistence before closing a form or showing a successful mark.
-    localStorage.setItem(APP_STORAGE_KEY, JSON.stringify(next));
-    setData(next);
+  const writeApp = async (key, value, source = data) => {
+    const base = version(source.resetId, { app: source.revision });
+    const outcome = await execute(
+      'app',
+      { operationId: crypto.randomUUID(), base },
+      (fresh) => ({
+        data: {
+          ...fresh,
+          [key]: typeof value === 'function' ? value(fresh[key] ?? []) : value,
+        },
+      }),
+    );
+    if (outcome.status === 'conflict' && outcome.data) receive(outcome.data);
+    if (outcome.storage === 'app') setStorageIssue(true);
+    const saved = unwrap(outcome);
+    setStorageIssue(false);
+    receive(saved, key === 'active');
+    return saved;
   };
+  const update = async (key, value, source) => {
+    try {
+      if (key === 'active' && !getPlatform().locks?.request) {
+        setData((old) => ({ ...old, active: value }));
+        return true;
+      }
+      await writeApp(key, value, source);
+      return true;
+    } catch (error) {
+      // The last validated snapshot remains navigable if the key is inaccessible.
+      // Keep the route local, retaining both the original revision and all drafts.
+      if (key === 'active' && error.storage === 'app') {
+        setData((old) => ({ ...old, active: value }));
+        return false;
+      }
+      if (
+        error.code === 'stale_base' &&
+        source &&
+        source.resetId === error.current?.resetId
+      ) {
+        setModal((old) =>
+          old?.source === source ? { ...old, source: error.current } : old,
+        );
+      }
+      notify(error.message);
+      return false;
+    }
+  };
+  const changeHabits = (fn, source) =>
+    writeApp('habitTrackers', (items) => validateHabits(fn(items)), source);
+  const openModal = (spec) => setModal({ ...spec, source: data });
   const notify = (t) => {
     setToast(t);
     setTimeout(() => setToast(''), 2200);
   };
   const exportData = async () => {
     try {
-      const blob = new Blob(
-        [
-          JSON.stringify(
-            {
-              format: 'personal-os-2',
-              app: data,
-              finance: await snapshot(),
-              sport: await initializeSport(data.runs),
-            },
-            null,
-            2,
-          ),
-        ],
-        { type: 'application/json' },
-      );
+      const backup = { format: 'personal-os-2', ...(await readBundle()) };
+      const blob = new Blob([JSON.stringify(backup, null, 2)], {
+        type: 'application/json',
+      });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'personal-os-backup.json';
@@ -346,19 +429,23 @@ function App({ app }) {
         const nextApp = {
           ...initial,
           ...app,
-          resetId: resetVersion.current,
+          resetId: crypto.randomUUID(),
           schemaVersion: 1,
           revision: 0,
           lastOperationId: null,
         };
-        const nextFinance = await restoreLocalData(
-          nextApp,
-          parsed.finance || migrate(app),
-          restoredSport,
-        );
-        setFinance(nextFinance);
-        setSport(restoredSport);
+        await maintain(replacementBase(), async () => {
+          await restoreLocalData(
+            nextApp,
+            parsed.finance || migrate(app),
+            restoredSport,
+          );
+          resetVersion.current = nextApp.resetId;
+        });
+        acceptFinance(await snapshot());
+        acceptSport(await sportSnapshot());
         setSportError('');
+        latest.current = nextApp;
         setData(nextApp);
         notify('Данные восстановлены');
       } catch (e) {
@@ -383,7 +470,10 @@ function App({ app }) {
     0,
   );
   const completed = data.goals.filter((g) => g.status === 'Выполнено').length;
-  const pageTitle = nav.find((n) => n[0] === data.active)?.[1] || 'Обзор';
+  const pageTitle =
+    data.active === 'settings'
+      ? 'Настройки'
+      : nav.find((n) => n[0] === data.active)?.[1] || 'Обзор';
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -428,6 +518,25 @@ function App({ app }) {
         </div>
       </aside>
       <main className="main">
+        {replaced && (
+          <div role="alert">
+            Набор данных заменён. Ввод остался в памяти этой вкладки. Скопируйте
+            нужные поля перед перезагрузкой.{' '}
+            <button onClick={() => window.location.reload()}>
+              Открыть новый набор
+            </button>
+          </div>
+        )}
+        {storageIssue && (
+          <p role="status">
+            Общее хранилище недоступно. Разделы открываются по последнему
+            снимку. Проверьте ввод и повторите сохранение после восстановления
+            доступа.
+          </p>
+        )}
+        {!getPlatform().locks?.request && (
+          <p role="status">Только чтение. Для записи необходим Web Locks.</p>
+        )}
         <header className="topbar">
           <div className="breadcrumbs">
             PERSONAL OS <span>/</span> 2027 <span>/</span> <b>{pageTitle}</b>
@@ -468,7 +577,7 @@ function App({ app }) {
                 </div>
                 <button
                   className="primary-btn"
-                  onClick={() => setModal({ type: 'task' })}
+                  onClick={() => openModal({ type: 'task' })}
                 >
                   <Plus size={16} /> Новая задача
                 </button>
@@ -651,7 +760,7 @@ function App({ app }) {
                         ),
                       )
                     }
-                    onAdd={() => setModal({ type: 'task' })}
+                    onAdd={() => openModal({ type: 'task' })}
                   />
                 </div>
                 <div className="panel quote-panel">
@@ -668,35 +777,39 @@ function App({ app }) {
             </>
           )}
           {data.active === 'goals' && (
-            <Goals data={data} update={update} openModal={setModal} />
+            <Goals data={data} update={update} openModal={openModal} />
           )}
           {data.active === 'finance' && (
             <FinanceV2
               state={finance}
-              onChange={setFinance}
+              onChange={acceptFinance}
               rateStatus={rateStatus}
             />
           )}
           {data.active === 'sport' && (
             <Sports
               state={sport}
-              onChange={setSport}
+              onChange={acceptSport}
               error={sportError}
               onRetry={openSport}
             />
           )}
           {data.active === 'english' && <English data={data} update={update} />}
           {data.active === 'reading' && (
-            <Reading data={data} update={update} openModal={setModal} />
+            <Reading data={data} update={update} openModal={openModal} />
           )}
           {data.active === 'planning' && (
-            <Planning data={data} update={update} openModal={setModal} />
+            <Planning data={data} update={update} openModal={openModal} />
           )}
           {data.active === 'habits' && (
-            <Habits items={data.habitTrackers || []} onChange={changeHabits} />
+            <Habits
+              source={data}
+              items={data.habitTrackers || []}
+              onChange={changeHabits}
+            />
           )}
           {data.active === 'creative' && (
-            <Creative data={data} update={update} openModal={setModal} />
+            <Creative data={data} update={update} openModal={openModal} />
           )}
           {data.active === 'settings' && (
             <SettingsPage
@@ -891,6 +1004,7 @@ function Saving({ label, target, current }) {
   );
 }
 function English({ data, update }) {
+  const logSaving = useRef(false);
   const [hours, setHours] = useState('');
   const [skill, setSkill] = useState('Грамматика');
   const [level, setLevel] = useState('A1');
@@ -996,12 +1110,15 @@ function English({ data, update }) {
           />
           <button
             className="primary-btn"
-            onClick={() => {
-              if (!hours) return;
-              update('englishLogs', [
+            onClick={async () => {
+              if (!hours || logSaving.current) return;
+              logSaving.current = true;
+              const saved = await update('englishLogs', [
                 ...logs,
                 { id: Date.now(), date: today(), hours: +hours, skill, note },
               ]);
+              logSaving.current = false;
+              if (!saved) return;
               setHours('');
               setNote('');
             }}
@@ -1499,7 +1616,11 @@ function SettingsPage({
     </>
   );
 }
-function Modal({ modal, close, data, update, notify }) {
+function Modal({ modal, close, update: submit, notify }) {
+  const data = modal.source;
+  const saving = useRef(false);
+  const update = (key, value) => submit(key, value, data);
+
   const [v, setV] = useState(modal.item || {});
   const field = (key, label, type = 'text', placeholder = '') => (
     <label className="field">
@@ -1512,7 +1633,10 @@ function Modal({ modal, close, data, update, notify }) {
       />
     </label>
   );
-  const save = () => {
+  const save = async () => {
+    if (saving.current) return;
+    saving.current = true;
+    let ok;
     const id = Date.now();
     if (modal.type === 'goal' || modal.type === 'editGoal') {
       const item = {
@@ -1522,7 +1646,7 @@ function Modal({ modal, close, data, update, notify }) {
         status: v.status || 'Не начато',
         priority: v.priority || 'Средний',
       };
-      update(
+      ok = await update(
         'goals',
         modal.type === 'editGoal'
           ? data.goals.map((g) => (g.id === item.id ? item : g))
@@ -1530,12 +1654,12 @@ function Modal({ modal, close, data, update, notify }) {
       );
     }
     if (modal.type === 'task')
-      update('tasks', [
+      ok = await update('tasks', [
         ...data.tasks,
         { ...v, id, done: false, date: v.date || today() },
       ]);
     if (modal.type === 'debt')
-      update('debts', [
+      ok = await update('debts', [
         ...data.debts,
         {
           ...v,
@@ -1547,20 +1671,22 @@ function Modal({ modal, close, data, update, notify }) {
         },
       ]);
     if (modal.type === 'transaction')
-      update('transactions', [
+      ok = await update('transactions', [
         ...data.transactions,
         { ...v, id, amount: +v.amount || 0, date: v.date || today() },
       ]);
     if (modal.type === 'book')
-      update('books', [
+      ok = await update('books', [
         ...data.books,
         { ...v, id, status: v.status || 'В планах' },
       ]);
     if (modal.type === 'creative')
-      update('creative', [
+      ok = await update('creative', [
         ...(data.creative || []),
         { ...v, id, date: v.date || today() },
       ]);
+    saving.current = false;
+    if (!ok) return;
     notify('Сохранено');
     close();
   };

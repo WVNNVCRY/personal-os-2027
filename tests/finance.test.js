@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { ready } from './fixtures/pre-start.js';
 import assert from 'node:assert/strict';
 import {
   empty,
@@ -97,11 +98,10 @@ test('legacy records quarantined without invented balance', () => {
 });
 test('transaction rollback and concurrent writes in IndexedDB', async () => {
   await import('fake-indexeddb/auto');
-  const { db, initialize, mutate, snapshot } =
-    await import('../src/finance/store.js');
+  const { db, mutate, snapshot } = await import('../src/finance/store.js');
   await db.delete();
   await db.open();
-  await initialize({});
+  await ready();
   await Promise.all([
     mutate((s) => {
       s.categories.push({ id: '1', name: 'A' });
