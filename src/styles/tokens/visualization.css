@@ -1,0 +1,48 @@
+:root,
+:root[data-theme='dark'] {
+  --color-chart-series-01: var(--color-cobalt-500);
+  --color-chart-series-02: var(--color-teal-300);
+  --color-chart-series-03: var(--color-ochre-300);
+  --color-chart-series-04: var(--color-violet-300);
+  --color-chart-series-05: var(--color-rose-300);
+  --color-chart-series-06: var(--color-neutral-450);
+  --color-chart-scale-zero: var(--color-neutral-875);
+  --color-chart-scale-low: var(--color-cobalt-950);
+  --color-chart-scale-medium: var(--color-cobalt-750);
+  --color-chart-scale-high: var(--color-cobalt-600);
+  --color-chart-scale-maximum: var(--color-cobalt-300);
+  --color-chart-axis: var(--color-neutral-500);
+  --color-chart-grid: var(--color-neutral-800);
+  --color-chart-reference: var(--color-neutral-450);
+}
+:root[data-theme='light'] {
+  --color-chart-series-01: var(--color-cobalt-700);
+  --color-chart-series-02: var(--color-teal-700);
+  --color-chart-series-03: var(--color-ochre-700);
+  --color-chart-series-04: var(--color-violet-700);
+  --color-chart-series-05: var(--color-rose-700);
+  --color-chart-series-06: var(--color-neutral-600);
+  --color-chart-scale-zero: var(--color-neutral-100);
+  --color-chart-scale-low: var(--color-cobalt-100);
+  --color-chart-scale-medium: var(--color-cobalt-200);
+  --color-chart-scale-high: var(--color-cobalt-500);
+  --color-chart-scale-maximum: var(--color-cobalt-700);
+  --color-chart-axis: var(--color-neutral-500);
+  --color-chart-grid: var(--color-neutral-150);
+  --color-chart-reference: var(--color-neutral-600);
+}
+:root {
+  --color-chart-background: var(--color-background-surface);
+  --color-chart-labels: var(--color-text-secondary);
+  --color-chart-crosshair: var(--color-chart-axis);
+  --color-chart-planned: var(--color-chart-series-06);
+  --color-chart-tooltip-background: var(--color-background-floating);
+  --color-chart-tooltip-border: var(--color-border-surface);
+  --shadow-chart-tooltip: var(--shadow-e1);
+}
+:root[data-theme='dark'] {
+  --chart-range-opacity: 16%;
+}
+:root[data-theme='light'] {
+  --chart-range-opacity: 12%;
+}

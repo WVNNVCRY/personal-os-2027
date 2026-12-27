@@ -447,7 +447,7 @@ function App() {
             <button className="avatar">A</button>
           </div>
         </header>
-        <div className="content">
+        <div className={`content ${data.active}-page`}>
           {data.active === 'overview' && (
             <>
               <div className="page-heading">

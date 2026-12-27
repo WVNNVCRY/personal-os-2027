@@ -32,7 +32,9 @@ export default function EntityContext({ entity, kind, type, value, label }) {
     >
       <span
         className="account-icon"
-        style={{ '--account-color': entity.color || '#8995ab' }}
+        style={{
+          '--account-color': entity.color || 'var(--color-accent-indicator)',
+        }}
         aria-hidden="true"
       >
         {entity.icon || (kind === 'debt' ? '💳' : '🏦')}

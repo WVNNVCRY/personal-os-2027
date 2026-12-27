@@ -1,0 +1,43 @@
+:root,
+:root[data-theme='dark'] {
+  --shadow-e0: none;
+  --color-overlay-none: transparent;
+  --shadow-e1:
+    0 1px 3px 0 color-mix(in srgb, var(--color-black) 24%, transparent),
+    0 4px 12px 0 color-mix(in srgb, var(--color-black) 24%, transparent);
+  --shadow-e2:
+    0 2px 6px 0 color-mix(in srgb, var(--color-black) 28%, transparent),
+    0 8px 24px 0 color-mix(in srgb, var(--color-black) 32%, transparent);
+  --shadow-e3:
+    0 4px 8px 0 color-mix(in srgb, var(--color-black) 32%, transparent),
+    0 16px 48px 0 color-mix(in srgb, var(--color-black) 40%, transparent);
+  --color-overlay-soft: color-mix(in srgb, var(--color-black) 36%, transparent);
+  --color-overlay-modal: color-mix(
+    in srgb,
+    var(--color-black) 56%,
+    transparent
+  );
+}
+:root[data-theme='light'] {
+  --shadow-e0: none;
+  --color-overlay-none: transparent;
+  --shadow-e1:
+    0 1px 2px 0 color-mix(in srgb, var(--color-neutral-950) 8%, transparent),
+    0 4px 12px 0 color-mix(in srgb, var(--color-neutral-950) 8%, transparent);
+  --shadow-e2:
+    0 2px 6px 0 color-mix(in srgb, var(--color-neutral-950) 10%, transparent),
+    0 8px 24px 0 color-mix(in srgb, var(--color-neutral-950) 12%, transparent);
+  --shadow-e3:
+    0 4px 8px 0 color-mix(in srgb, var(--color-neutral-950) 12%, transparent),
+    0 16px 48px 0 color-mix(in srgb, var(--color-neutral-950) 16%, transparent);
+  --color-overlay-soft: color-mix(
+    in srgb,
+    var(--color-neutral-950) 24%,
+    transparent
+  );
+  --color-overlay-modal: color-mix(
+    in srgb,
+    var(--color-neutral-950) 40%,
+    transparent
+  );
+}
