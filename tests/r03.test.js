@@ -283,7 +283,7 @@ test('A-02 reset and regular saves preserve readable envelopes', async () => {
   const { resetLocalData } = await import('../src/storage/reset.js');
   await mutate((s) => s);
   const replacement = { ...app, resetId: 'new' };
-  await resetLocalData(replacement, storage);
+  await resetLocalData(replacement, storage, { locks });
   db.close();
   assert.deepEqual(await start(), replacement);
   assert.equal((await db.sport.get('main')).revision, 0);
@@ -369,10 +369,18 @@ test('Checkpoint 02: legacy replay, missing rates and target history survive res
   await resetLocalData(
     { ...loaded, habitTrackers: [], resetId: 'reset' },
     storage,
+    { locks },
   );
   db.close();
   assert.deepEqual((await start()).habitTrackers, []);
-  await restoreLocalData(loaded, saved, sport, storage);
+  const original = structuredClone(loaded);
+  await restoreLocalData(loaded, saved, sport, storage, { locks });
+  assert.notEqual(loaded.resetId, original.resetId);
+  assert.deepEqual(loaded, {
+    ...original,
+    resetId: loaded.resetId,
+    lastOperationId: loaded.lastOperationId,
+  });
   db.close();
   assert.deepEqual(await start(), loaded);
   assert.deepEqual(await snapshot(), saved);

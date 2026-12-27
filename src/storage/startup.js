@@ -5,71 +5,29 @@ import {
   initialRevision,
   checkVersion,
 } from './database.js';
-import { APP_STORAGE_KEY } from './reset.js';
+import {
+  APP_STORAGE_KEY,
+  decode,
+  recoverLocked,
+  commitLocked,
+  exclusive,
+  checkGeneration,
+} from './recovery.js';
 import { migrate, validate } from '../finance/data.js';
 import { migrateRuns, validateSport } from '../sport/data.js';
-import { validateHabits } from '../habits/data.js';
 
-function decode(raw) {
-  const value = JSON.parse(raw);
-  if (
-    !value ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    'format' in value
-  )
-    throw Error('Неверный формат общих данных');
-  if ('schemaVersion' in value) {
-    if (value.schemaVersion !== 1 || typeof value.resetId !== 'string')
-      throw Error('Неверная версия общих данных');
-    checkVersion(value);
-    for (const key of ['goals', 'tasks', 'habitTrackers'])
-      if (!Object.hasOwn(value, key)) throw Error('Неполные общие данные');
-  } else if (
-    'version' in value ||
-    'revision' in value ||
-    'lastOperationId' in value ||
-    ('resetId' in value && typeof value.resetId !== 'string') ||
-    ![
-      'goals',
-      'tasks',
-      'transactions',
-      'debts',
-      'runs',
-      'habitTrackers',
-      'theme',
-      'active',
-      'notes',
-    ].some((k) => Object.hasOwn(value, k))
-  )
-    throw Error('Неизвестный формат старых данных');
-  for (const key of [
-    'goals',
-    'tasks',
-    'transactions',
-    'debts',
-    'runs',
-    'books',
-    'habits',
-    'monthly',
-    'habitTrackers',
-  ]) {
-    if (key in value && !Array.isArray(value[key]))
-      throw Error('Повреждены общие данные');
-  }
-  validateHabits(value.habitTrackers ?? []);
-  return value;
-}
-
-async function prepare(storage, initial, recover) {
+// Entry for a coordinator that already owns the exclusive Web Lock.
+export async function startupLocked(storage, initial, recover) {
+  gateStartup(true);
   assertActive();
   await db.open();
   assertActive();
-  const control = await db.meta.get('control');
+  let control = await db.meta.get('control');
   if (!control) throw Error('Отсутствует контрольная запись');
   if (control.pending != null) {
     await recover?.(control.pending);
-    throw Error('Требуется восстановление данных. Доступ приостановлен.');
+    await recoverLocked(storage);
+    control = await db.meta.get('control');
   }
   const raw = storage.getItem(APP_STORAGE_KEY);
   const app = raw === null ? null : decode(raw);
@@ -91,13 +49,15 @@ async function prepare(storage, initial, recover) {
         ...initial,
         ...app,
         schemaVersion: 1,
-        resetId: app?.resetId ?? '',
+        resetId: crypto.randomUUID(),
         ...initialRevision,
+        lastOperationId: crypto.randomUUID(),
       };
   decode(JSON.stringify(next));
   const ready = control.phase === 'ready';
+  const rows = {};
   await db.transaction(
-    ready ? 'r' : 'rw',
+    'r',
     db.meta,
     db.state,
     db.sport,
@@ -120,6 +80,7 @@ async function prepare(storage, initial, recover) {
           (await db.drafts.count()))
       )
         throw Error('Обнаружены существующие записи');
+      if (ready) checkGeneration(control, app, finance, sport);
       if (finance || !fresh) {
         checkVersion(finance);
         validate(finance.data);
@@ -129,34 +90,41 @@ async function prepare(storage, initial, recover) {
         )
           throw Error('Неверная версия миграции');
       } else
-        await db.state.add({
+        rows.finance = {
           id: 'main',
           ...initialRevision,
           data: validate(migrate(next)),
-        });
+        };
       if (sport || ready || control.hasSport) {
         checkVersion(sport);
         validateSport(sport.data);
       } else
-        await db.sport.add({
+        rows.sport = {
           id: 'main',
           ...initialRevision,
           data: validateSport(migrateRuns(next.runs)),
-        });
-      if (!ready) {
-        await db.meta.put({
-          id: 'control',
-          phase: 'ready',
-          resetId: next.resetId,
-          pending: null,
-        });
-        assertActive();
-        if (storage.getItem(APP_STORAGE_KEY) !== raw)
-          throw Error('Общие данные изменились');
-        storage.setItem(APP_STORAGE_KEY, JSON.stringify(next));
-      }
+        };
+      rows.finance ??= finance;
+      rows.sport ??= sport;
+      if (!ready && !control.hasSport && !fresh && sport)
+        throw Error('Неожиданная спортивная запись');
     },
   );
+  if (!ready) {
+    for (const row of [rows.finance, rows.sport])
+      row.lastOperationId = next.lastOperationId;
+    await commitLocked(
+      storage,
+      control,
+      raw,
+      next,
+      rows,
+      'migration',
+      next.lastOperationId,
+    );
+  }
+  assertActive();
+  gateStartup(false);
   return next;
 }
 
@@ -167,19 +135,7 @@ export async function startup({
   recover,
 }) {
   gateStartup(true);
-  if (!locks?.request) throw Error('Для запуска записи необходим Web Locks.');
-  return locks.request(
-    'personal-os-2027:data',
-    { mode: 'exclusive' },
-    async () => {
-      const result = await prepare(
-        storage ?? globalThis.localStorage,
-        initial,
-        recover,
-      );
-      assertActive();
-      gateStartup(false);
-      return result;
-    },
+  return exclusive(locks, () =>
+    startupLocked(storage ?? globalThis.localStorage, initial, recover),
   );
 }

@@ -1,8 +1,8 @@
+import { boot, locks, abortCommit } from './fixtures/r05.js';
 import 'fake-indexeddb/auto';
 import { test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import Dexie from 'dexie';
-import { db, initialize, snapshot } from '../src/finance/store.js';
+import { db, snapshot } from '../src/finance/store.js';
 import { empty } from '../src/finance/core.js';
 import {
   APP_STORAGE_KEY,
@@ -25,39 +25,48 @@ class Storage {
   }
 }
 const replacement = {
+  habitTrackers: [],
   goals: [],
   tasks: [],
   theme: 'light',
   active: 'settings',
   resetId: 'new-reset',
 };
+let storage;
 beforeEach(async () => {
+  storage = new Storage();
   await db.open();
-  await initialize({ transactions: [{ title: 'old fixture', amount: 25 }] });
+  storage.setItem(
+    APP_STORAGE_KEY,
+    JSON.stringify({
+      goals: [],
+      transactions: [{ title: 'old fixture', amount: 25 }],
+    }),
+  );
+  await boot(storage);
 });
 afterEach(async () => {
   await db.delete();
 });
 
 test('reset clears finance and replaces only this app LocalStorage key', async () => {
-  const storage = new Storage();
-  storage.setItem(APP_STORAGE_KEY, '{"notes":"test"}');
   storage.setItem('another-app', 'keep');
-  assert.deepEqual(await resetLocalData(replacement, storage), empty());
+  assert.deepEqual(
+    await resetLocalData(replacement, storage, { locks }),
+    empty(),
+  );
   assert.deepEqual(await snapshot(), empty());
   assert.deepEqual(JSON.parse(storage.getItem(APP_STORAGE_KEY)), replacement);
   assert.equal(storage.getItem('another-app'), 'keep');
 });
 test('LocalStorage failure aborts financial reset without partial deletion', async () => {
-  const storage = new Storage();
-  const old = '{"notes":"keep"}';
-  storage.setItem(APP_STORAGE_KEY, old);
+  const old = storage.getItem(APP_STORAGE_KEY);
   const oldFinance = await snapshot();
   storage.onWrite = () => {
     throw Error('fixture write failure');
   };
   await assert.rejects(
-    resetLocalData(replacement, storage),
+    resetLocalData(replacement, storage, { locks }),
     /fixture write failure/,
   );
   assert.equal(storage.getItem(APP_STORAGE_KEY), old);
@@ -65,15 +74,21 @@ test('LocalStorage failure aborts financial reset without partial deletion', asy
 });
 for (const previous of [null, '{"notes":"keep"}']) {
   test(`IndexedDB abort restores previous LocalStorage (${previous === null ? 'absent' : 'present'})`, async () => {
-    const storage = new Storage();
-    if (previous !== null) storage.setItem(APP_STORAGE_KEY, previous);
+    if (previous === null) {
+      await db.delete();
+      storage.removeItem(APP_STORAGE_KEY);
+      abortCommit('creating');
+      await assert.rejects(boot(storage));
+      assert.equal(storage.getItem(APP_STORAGE_KEY), null);
+      assert.equal(await db.state.count(), 0);
+      assert.equal((await db.meta.get('control')).pending, undefined);
+      return;
+    }
+    const original = storage.getItem(APP_STORAGE_KEY);
     const oldFinance = await snapshot();
-    storage.onWrite = () => {
-      storage.onWrite = null;
-      Dexie.currentTransaction.abort();
-    };
-    await assert.rejects(resetLocalData(replacement, storage));
-    assert.equal(storage.getItem(APP_STORAGE_KEY), previous);
+    abortCommit();
+    await assert.rejects(resetLocalData(replacement, storage, { locks }));
+    assert.equal(storage.getItem(APP_STORAGE_KEY), original);
     assert.deepEqual(await snapshot(), oldFinance);
   });
 }

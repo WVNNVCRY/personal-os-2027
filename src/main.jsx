@@ -356,6 +356,7 @@ function App({ app }) {
           parsed.finance || migrate(app),
           restoredSport,
         );
+        resetVersion.current = nextApp.resetId;
         setFinance(nextFinance);
         setSport(restoredSport);
         setSportError('');
