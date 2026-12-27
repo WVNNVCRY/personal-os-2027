@@ -1,0 +1,25 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  background: var(--color-background-canvas);
+  color: var(--color-text-primary);
+  font-size: 14px;
+}
+button,
+input,
+select {
+  font: inherit;
+}
+button {
+  cursor: pointer;
+  color: inherit;
+}
+:root {
+  color-scheme: dark;
+  font-family: var(--font-ui);
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+}
