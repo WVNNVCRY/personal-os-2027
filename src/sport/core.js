@@ -1,4 +1,4 @@
-import { dateKey, dayNumber } from '../habits/core.js';
+import { dateKey, dayNumber } from '../calendar.js';
 export const kinds = {
   run: 'Бег',
   strength: 'Силовая',

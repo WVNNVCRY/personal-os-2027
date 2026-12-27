@@ -1,5 +1,5 @@
 import { decimalText } from '../components/decimal.js';
-import { divideDecimal } from './rates.js';
+import { divideDecimal } from './divide.js';
 export const empty = () => ({
   version: 3,
   baseCurrency: 'RUB',
