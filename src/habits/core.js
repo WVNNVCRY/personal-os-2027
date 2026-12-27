@@ -35,6 +35,40 @@ function validInstant(value) {
     new Date(value).toISOString() === value
   );
 }
+// v1.target remains the baseline even before the earliest recorded fact.
+export function targetOn(h, date) {
+  dayNumber(date);
+  if (h.type !== 'repeat') throw Error('Дневная цель только для повторений');
+  if (h.version === 1) return h.target;
+  if (h.version !== 2 || !h.targetHistory?.length)
+    throw Error('Нет истории целей');
+  return (
+    h.targetHistory.findLast((change) => change.from <= date)?.target ??
+    h.target
+  );
+}
+
+function validateHistory(h) {
+  if (h.version === 1) {
+    if ('targetHistory' in h) throw Error('Неверная версия истории целей');
+    return;
+  }
+  if (!Array.isArray(h.targetHistory) || !h.targetHistory.length)
+    throw Error('Нет истории целей');
+  let previous = '';
+  for (const change of h.targetHistory) {
+    if (
+      typeof change?.from !== 'string' ||
+      change.from <= previous ||
+      typeof change.target !== 'number'
+    )
+      throw Error('Неверная история целей');
+    dayNumber(change.from);
+    integer(change.target, 1);
+    previous = change.from;
+  }
+}
+
 export function validateHabits(items) {
   if (
     !Array.isArray(items) ||
@@ -46,7 +80,7 @@ export function validateHabits(items) {
       !h ||
       typeof h.id !== 'string' ||
       !h.id ||
-      h.version !== 1 ||
+      !(h.version === 1 || (h.version === 2 && h.type === 'repeat')) ||
       !['repeat', 'quit'].includes(h.type) ||
       typeof h.name !== 'string' ||
       !h.name.trim() ||
@@ -58,6 +92,7 @@ export function validateHabits(items) {
     if (h.type === 'repeat') {
       if (typeof h.target !== 'number') throw Error('Неверная дневная цель');
       integer(h.target, 1);
+      validateHistory(h);
       if (!h.logs || Array.isArray(h.logs) || typeof h.logs !== 'object')
         throw Error('Неверные отметки привычки');
       for (const [date, count] of Object.entries(h.logs)) {
@@ -87,6 +122,7 @@ export function validateHabits(items) {
   return items;
 }
 export function saveHabit(items, fields, habitId, now = Date.now()) {
+  validateHabits(items);
   const old = items.find((h) => h.id === habitId);
   if (habitId && !old) throw Error('Привычка не найдена');
   if (old && old.type !== fields.type)
@@ -94,13 +130,25 @@ export function saveHabit(items, fields, habitId, now = Date.now()) {
   const h = {
     ...old,
     id: old?.id || crypto.randomUUID(),
-    version: 1,
+    version: old?.version ?? 1,
     type: fields.type,
     name: String(fields.name || '').trim(),
     note: String(fields.note || '').trim(),
   };
   if (h.type === 'repeat') {
-    h.target = integer(fields.target, 1);
+    const target = integer(fields.target, 1);
+    if (!old) h.target = target;
+    else {
+      const from = dayKey(dayNumber(dateKey(now)) + 1);
+      if (target !== targetOn(old, from)) {
+        // Replace only the pending change for this day, including after travel.
+        h.version = 2;
+        h.targetHistory = [
+          ...(old.targetHistory ?? []).filter((change) => change.from !== from),
+          { from, target },
+        ].sort((a, b) => a.from.localeCompare(b.from));
+      }
+    }
     h.logs = old?.logs || {};
   } else {
     h.startedAt =
@@ -114,6 +162,8 @@ export function saveHabit(items, fields, habitId, now = Date.now()) {
   );
 }
 export function setCount(items, id, date, count, now = Date.now()) {
+  validateHabits(items);
+  if (typeof date !== 'string') throw Error('Проверьте дату');
   dayNumber(date);
   if (date > dateKey(now)) throw Error('Будущие дни отмечать нельзя');
   const h = items.find((h) => h.id === id);
@@ -128,7 +178,8 @@ export function setCount(items, id, date, count, now = Date.now()) {
 }
 export function increment(items, id, delta, now = Date.now()) {
   const h = items.find((h) => h.id === id);
-  if (!h || ![1, -1].includes(delta)) throw Error('Проверьте отметку');
+  if (h?.type !== 'repeat' || ![1, -1].includes(delta))
+    throw Error('Проверьте отметку');
   return setCount(
     items,
     id,
@@ -141,7 +192,7 @@ export function repeatStats(h, now = Date.now()) {
   const today = dateKey(now),
     days = Object.entries(h.logs).filter(([date]) => date <= today),
     completed = days
-      .filter(([, count]) => count >= h.target)
+      .filter(([date, count]) => count >= targetOn(h, date))
       .map(([date]) => dayNumber(date))
       .sort((a, b) => a - b);
   let best = 0,
