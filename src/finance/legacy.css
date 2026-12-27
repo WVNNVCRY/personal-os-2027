@@ -462,17 +462,6 @@
       }
     }
 
-    @media (max-width: 760px) {
-      .finance-dialog-backdrop {
-        padding: 12px;
-      }
-    }
-    @media (max-width: 760px) {
-      .finance-dialog-body {
-        padding: 20px;
-      }
-    }
-
     .debts-section {
       margin: 24px 0;
     }

@@ -1154,19 +1154,6 @@ footer span {
   color: var(--color-text-secondary);
 }
 
-.modal.finance-dialog {
-  width: min(820px, 100%);
-  max-height: calc(100dvh - 40px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-@media (max-width: 760px) {
-  .modal.finance-dialog {
-    max-height: calc(100dvh - 24px);
-  }
-}
-
 /* Neutral graphite surfaces in dark mode; light theme keeps its own palette. */
 
 .overview-page {
