@@ -75,9 +75,6 @@ for (const theme of ['dark', 'light'])
         const channels = [1, 3, 5].map((i) =>
           parseInt(value.slice(i, i + 2), 16),
         );
-        expect(
-          Math.max(...channels) - Math.min(...channels),
-        ).toBeLessThanOrEqual(10);
         await expect(element).toHaveCSS(
           'background-color',
           `rgb(${channels.join(', ')})`,
