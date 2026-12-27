@@ -18,14 +18,11 @@ import {
   dayNumber,
   dayKey,
   localInput,
-  saveHabit,
-  setCount,
-  increment,
   repeatStats,
   quitStats,
   elapsed,
-  restart,
 } from './core';
+import { intent } from './api';
 import './habits.css';
 const dateLabel = (value) => new Date(value).toLocaleString('ru-RU');
 function HabitForm({ habit, onSubmit }) {
@@ -38,7 +35,9 @@ function HabitForm({ habit, onSubmit }) {
       className="habit-form"
       onSubmit={(e) => {
         e.preventDefault();
-        onSubmit(Object.fromEntries(new FormData(e.currentTarget)));
+        const fields = Object.fromEntries(new FormData(e.currentTarget));
+        if (habit && fields.start === initialStart) delete fields.start;
+        onSubmit(fields);
       }}
     >
       <label className="field">
@@ -185,8 +184,13 @@ export default function Habits({ items, onChange, source }) {
       if (dismiss) setView(null);
       return true;
     } catch (e) {
-      if (e.code === 'stale_base' && e.current)
+      if (
+        e.code === 'stale_base' &&
+        e.current &&
+        e.current.resetId === view?.source?.resetId
+      )
         setView((v) => v && { ...v, source: e.current });
+      setNotice('');
       setError(e.message);
       return false;
     } finally {
@@ -204,7 +208,7 @@ export default function Habits({ items, onChange, source }) {
         onSubmit={async (fields) => {
           if (
             (await run(
-              (list) => saveHabit(list, fields, habit?.id),
+              intent('save', { fields, id: habit?.id }),
               habit ? 'Привычка обновлена' : 'Привычка создана',
               true,
             )) &&
@@ -224,7 +228,7 @@ export default function Habits({ items, onChange, source }) {
         <button
           className="primary-btn"
           onClick={() =>
-            run((list) => restart(list, habit.id), 'Начат новый период', true)
+            run(intent('restart', { id: habit.id }), 'Начат новый период', true)
           }
         >
           Подтвердить новый старт
@@ -244,11 +248,7 @@ export default function Habits({ items, onChange, source }) {
         <button
           className="primary-btn"
           onClick={() =>
-            run(
-              (list) => list.filter((h) => h.id !== habit.id),
-              'Привычка удалена',
-              true,
-            )
+            run(intent('remove', { id: habit.id }), 'Привычка удалена', true)
           }
         >
           Удалить привычку
@@ -274,8 +274,11 @@ export default function Habits({ items, onChange, source }) {
               e.preventDefault();
               const f = new FormData(e.currentTarget);
               run(
-                (list) =>
-                  setCount(list, habit.id, f.get('date'), f.get('count')),
+                intent('correct', {
+                  id: habit.id,
+                  date: f.get('date'),
+                  count: f.get('count'),
+                }),
                 'Отметка сохранена',
               );
             }}
@@ -338,7 +341,11 @@ export default function Habits({ items, onChange, source }) {
         <div className="habit-form">
           <h3>Текущий период</h3>
           <p>С {dateLabel(habit.startedAt)}</p>
-          <Clock value={quitStats(habit, now)} />
+          {now < Date.parse(habit.startedAt) ? (
+            <p>Проверьте системное время</p>
+          ) : (
+            <Clock value={quitStats(habit, now)} />
+          )}
           <h3>Предыдущие периоды</h3>
           {!habit.attempts.length && (
             <p className="small-note">
@@ -495,7 +502,7 @@ export default function Habits({ items, onChange, source }) {
                       className="primary-btn"
                       onClick={() =>
                         run(
-                          (list) => increment(list, h.id, 1),
+                          intent('mark', { id: h.id, delta: 1 }),
                           `Отмечено: ${h.name}`,
                         )
                       }
@@ -509,7 +516,7 @@ export default function Habits({ items, onChange, source }) {
                       disabled={!stats.today}
                       onClick={() =>
                         run(
-                          (list) => increment(list, h.id, -1),
+                          intent('mark', { id: h.id, delta: -1 }),
                           'Последняя отметка за сегодня убрана',
                         )
                       }
@@ -567,7 +574,13 @@ export default function Habits({ items, onChange, source }) {
                   <p className="small-note">
                     Без привычки с {dateLabel(h.startedAt)}
                   </p>
-                  <Clock value={stats} />
+                  {stats.clockError ? (
+                    <p role="alert">
+                      Проверьте системное время. Начало периода в будущем.
+                    </p>
+                  ) : (
+                    <Clock value={stats} />
+                  )}
                   <dl className="habit-stats">
                     <div>
                       <dt>Лучший период, полных дней</dt>
@@ -580,6 +593,7 @@ export default function Habits({ items, onChange, source }) {
                   </dl>
                   <button
                     className="secondary-btn"
+                    disabled={stats.clockError}
                     onClick={() => open('restart', h.id)}
                   >
                     <RotateCcw size={15} />

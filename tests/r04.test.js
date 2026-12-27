@@ -715,3 +715,63 @@ test('A-03 no data stamp on a lost update, invalid app change, empty key or mism
   assert.equal(denied.status, 'invalid');
   assert.equal(raw, initialItem);
 });
+
+test('R21 A-06 lost restart response, reopen, replay and conflicting deletion', async () => {
+  await start();
+  const api = createHabits(repository);
+  const { version: base } = await read('app');
+  const now = Date.parse('2026-12-22T12:00:05Z');
+  const saved = await api.execute({
+    base,
+    type: 'save',
+    operationId: 'create-q',
+    payload: {
+      now,
+      fields: { type: 'quit', name: 'Timer', start: '2026-12-19T10:00' },
+    },
+  });
+  assert.equal(saved.status, 'committed');
+  const { habitTrackers, tasks } = JSON.parse(raw);
+  const id = habitTrackers.at(-1).id;
+  const request = {
+    base: saved.version,
+    type: 'restart',
+    operationId: 'restart-q',
+    payload: { id, now },
+  };
+  await api.execute(request);
+  const reopened = createHabits(repository);
+  const result = await reopened.execute(request);
+  assert.equal(result.status, 'committed');
+  assert.equal(
+    (
+      await reopened.execute({
+        ...request,
+        type: 'remove',
+        operationId: 'delete-q',
+      })
+    ).status,
+    'conflict',
+  );
+  const row = JSON.parse(raw);
+  assert.equal(row.revision, 2);
+  assert.equal(row.lastOperationId, 'restart-q');
+  assert.deepEqual(row.tasks, tasks);
+  assert.equal(row.habitTrackers.at(-1).attempts.length, 1);
+  assert.equal(
+    (await reopened.read({ type: 'stats', id, now })).value.total,
+    0,
+  );
+  assert.equal(
+    (
+      await reopened.execute({
+        ...request,
+        type: 'remove',
+        operationId: 'delete-q',
+        base: result.version,
+      })
+    ).status,
+    'committed',
+  );
+  assert.deepEqual(JSON.parse(raw).habitTrackers, habitTrackers.slice(0, -1));
+});
