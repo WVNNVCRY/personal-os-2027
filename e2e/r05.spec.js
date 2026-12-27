@@ -235,13 +235,11 @@ test('Checkpoint 03: persistent LocalStorage denial after compensated Reset pres
   await button('Настройки').click();
   const seed = backupV2();
   seed.app.active = 'settings';
-  await page
-    .locator('input[type=file]')
-    .setInputFiles({
-      name: 'synthetic.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(seed)),
-    });
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'synthetic.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(seed)),
+  });
   await expect(
     page.getByText('Данные восстановлены', { exact: true }),
   ).toBeVisible();
