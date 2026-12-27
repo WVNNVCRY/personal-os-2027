@@ -17,7 +17,7 @@ export function minor(value) {
   if (!/^-?\d+(\.\d{1,2})?$/.test(String(value)))
     throw Error('Введите сумму с точностью до копейки / цента');
   const [a, b = ''] = String(value).replace('-', '').split('.');
-  const n = Number(a) * 100 + Number(b.padEnd(2, '0'));
+  const n = Number(BigInt(a + b.padEnd(2, '0')));
   if (!Number.isSafeInteger(n)) throw Error('Слишком большая сумма');
   return String(value).startsWith('-') ? -n : n;
 }
@@ -35,41 +35,63 @@ export function rub(n, c, s) {
     throw Error('Превышен допустимый размер суммы');
   return result;
 }
+export function compareOperations(a, b) {
+  return String(a.date).localeCompare(String(b.date)) || a.order - b.order;
+}
+
 export function balances(s) {
+  return replay(s, false);
+}
+
+function replay(s, checkHistory) {
+  // Storage order may differ from the ledger after a backdated edit.
+  const operations = [...s.operations].sort(compareOperations);
+  const accountById = new Map(s.accounts.map((a) => [a.id, a]));
   const accounts = Object.fromEntries(s.accounts.map((a) => [a.id, 0]));
   const debts = Object.fromEntries(
     s.debts.map((a) => [a.id, { principal: 0, interest: 0, fees: 0, paid: 0 }]),
   );
-  let income = 0,
-    expense = 0,
-    cashflow = 0,
-    adjustments = 0;
-  for (const o of s.operations) {
+  // R01 exposes known subtotals together with the count of missing valuations.
+  const totals = { income: 0, expense: 0, cashflow: 0, adjustments: 0 };
+  let unvalued = 0;
+  function contribute(key, value, sign = 1) {
+    if (value == null) return;
+    totals[key] += value * sign;
+    if (!Number.isSafeInteger(totals[key]))
+      throw Error('Превышен допустимый размер суммы в истории');
+  }
+  for (const o of operations) {
     const d = debts[o.debt];
     const n = o.amount;
-    const u = o.rub ?? 0;
+    const u = o.rub;
+    if (
+      o.type === 'repayment'
+        ? o.cashRub == null
+        : !['opening', 'debtOpening', 'transfer'].includes(o.type) && u == null
+    )
+      unvalued++;
     switch (o.type) {
       case 'adjustment':
         accounts[o.account] += n * o.direction;
-        adjustments += u * o.direction;
+        contribute('adjustments', u, o.direction);
         break;
       case 'opening':
         accounts[o.account] += n * (o.direction ?? 1);
         break;
       case 'income':
         accounts[o.account] += n;
-        income += u;
-        cashflow += u;
+        contribute('income', u);
+        contribute('cashflow', u);
         break;
       case 'expense':
         accounts[o.account] -= n;
-        expense += u;
-        cashflow -= u;
+        contribute('expense', u);
+        contribute('cashflow', u, -1);
         break;
       case 'refund':
         accounts[o.account] += n;
-        expense -= u;
-        cashflow += u;
+        contribute('expense', u, -1);
+        contribute('cashflow', u);
         break;
       case 'transfer':
         accounts[o.account] -= n;
@@ -82,16 +104,16 @@ export function balances(s) {
         break;
       case 'purchase':
         d.principal += n;
-        expense += u;
+        contribute('expense', u);
         break;
       case 'creditRefund':
         d.principal -= n;
-        expense -= u;
+        contribute('expense', u, -1);
         break;
       case 'interest':
       case 'fees':
         d[o.type] += n;
-        expense += u;
+        contribute('expense', u);
         break;
       case 'repayment':
         accounts[o.account] -= o.cash;
@@ -99,28 +121,36 @@ export function balances(s) {
         d.interest -= o.interest;
         d.fees -= o.fees;
         d.paid += n;
-        cashflow -= o.cashRub ?? 0;
+        contribute('cashflow', o.cashRub, -1);
         break;
       default:
         throw Error('Неизвестный тип операции');
     }
+    const remaining = d && d.principal + d.interest + d.fees;
+    if (
+      (o.account && !Number.isSafeInteger(accounts[o.account])) ||
+      (o.to && !Number.isSafeInteger(accounts[o.to])) ||
+      (d &&
+        (!Object.values(d).every(Number.isSafeInteger) ||
+          !Number.isSafeInteger(remaining)))
+    )
+      throw Error('Превышен допустимый размер суммы в истории');
+    const account = accountById.get(o.account);
+    if (
+      checkHistory &&
+      account?.allowNegative === false &&
+      accounts[o.account] < 0
+    ) {
+      throw Error(
+        `Недостаточно средств: ${account.name}, после операции ${o.date}`,
+      );
+    }
+    if (checkHistory && d && (d.principal < 0 || d.interest < 0 || d.fees < 0))
+      throw Error(
+        'Операция создаёт отрицательную задолженность. Проверьте даты и распределение',
+      );
   }
-  const unvalued = s.operations.filter(
-    (o) =>
-      ([
-        'income',
-        'expense',
-        'refund',
-        'purchase',
-        'creditRefund',
-        'interest',
-        'fees',
-        'adjustment',
-      ].includes(o.type) &&
-        o.rub === null) ||
-      (o.type === 'repayment' && o.cashRub === null),
-  ).length;
-  return { accounts, debts, income, expense, cashflow, adjustments, unvalued };
+  return { accounts, debts, ...totals, unvalued };
 }
 export function validate(s) {
   if (s.rates?.RUB !== '1' || s.baseCurrency !== 'RUB')
@@ -137,7 +167,17 @@ export function validate(s) {
   for (const key of ['accounts', 'debts', 'categories', 'operations'])
     if (new Set(s[key].map((x) => x.id)).size !== s[key].length)
       throw Error('Повторяющийся ID');
+  const positions = new Set();
+  const openings = new Set();
   for (const o of s.operations) {
+    const position = o.date + ':' + o.order;
+    if (!Number.isSafeInteger(o.order) || positions.has(position))
+      throw Error('Неоднозначный порядок операций за день');
+    positions.add(position);
+    if (o.type === 'opening') {
+      if (openings.has(o.account)) throw Error('Начальный остаток уже есть');
+      openings.add(o.account);
+    }
     if (
       !Number.isSafeInteger(o.amount) ||
       o.amount < 0 ||
@@ -145,14 +185,9 @@ export function validate(s) {
         (Number.isSafeInteger(o.rub) && o.rub >= 0) ||
         (o.rub === null && o.legacyValuation === true)
       ) ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(o.date)
+      !validDate(o.date)
     )
       throw Error('Некорректная операция');
-    if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(o.date) ||
-      new Date(o.date + 'T00:00:00Z').toISOString().slice(0, 10) !== o.date
-    )
-      throw Error('Неверная дата операции');
     if (
       o.type === 'debtOpening' &&
       ['openingInterest', 'openingFees'].some(
@@ -204,19 +239,18 @@ export function validate(s) {
       debt.type !== 'card'
     )
       throw Error('Покупки и возвраты доступны только для кредиток');
-    if (
-      o.type === 'transfer' &&
-      (!s.accounts.some((a) => a.id === o.to) ||
+    if (o.type === 'transfer') {
+      const target = s.accounts.find((a) => a.id === o.to);
+      if (
+        !target ||
         o.to === o.account ||
-        (!o.legacyValuation &&
-          (o.amount <= 0 ||
-            (account?.currency ===
-              s.accounts.find((a) => a.id === o.to)?.currency &&
-              o.received !== o.amount))) ||
+        o.amount <= 0 ||
         !Number.isSafeInteger(o.received) ||
-        o.received <= 0)
-    )
-      throw Error('Проверьте перевод');
+        o.received <= 0 ||
+        (account.currency === target.currency && o.received !== o.amount)
+      )
+        throw Error('Проверьте перевод');
+    }
     if (
       o.type === 'repayment' &&
       (['principal', 'interest', 'fees', 'cash'].some(
@@ -276,57 +310,7 @@ export function validate(s) {
     if (!Number.isSafeInteger(paid))
       throw Error('Превышен допустимый размер суммы');
   }
-  const chronological = {
-    ...s,
-    operations: [...s.operations].sort(
-      (a, b) => a.date.localeCompare(b.date) || a.order - b.order,
-    ),
-  };
-  for (let i = 1; i <= chronological.operations.length; i++) {
-    const b = balances({
-      ...s,
-      operations: chronological.operations.slice(0, i),
-    });
-    if (
-      Object.values(b.accounts).some((n) => !Number.isSafeInteger(n)) ||
-      ['income', 'expense', 'cashflow', 'adjustments'].some(
-        (k) => !Number.isSafeInteger(b[k]),
-      ) ||
-      Object.values(b.debts).some(
-        (d) =>
-          Object.values(d).some((n) => !Number.isSafeInteger(n)) ||
-          !Number.isSafeInteger(d.principal + d.interest + d.fees),
-      )
-    )
-      throw Error('Превышен допустимый размер суммы в истории');
-    for (const account of s.accounts) {
-      if (account.allowNegative === false && b.accounts[account.id] < 0)
-        throw Error(
-          `Недостаточно средств: ${account.name}, после операции ${chronological.operations[i - 1].date}`,
-        );
-    }
-    if (
-      Object.values(b.debts).some(
-        (d) => d.principal < 0 || d.interest < 0 || d.fees < 0,
-      )
-    )
-      throw Error(
-        'Операция создаёт отрицательную задолженность. Проверьте даты и распределение',
-      );
-  }
-  const totals = balances(s);
-  if (
-    ['income', 'expense', 'cashflow', 'adjustments'].some(
-      (k) => !Number.isSafeInteger(totals[k]),
-    ) ||
-    Object.values(totals.accounts).some((n) => !Number.isSafeInteger(n)) ||
-    Object.values(totals.debts).some(
-      (d) =>
-        Object.values(d).some((n) => !Number.isSafeInteger(n)) ||
-        !Number.isSafeInteger(d.principal + d.interest + d.fees),
-    )
-  )
-    throw Error('Превышен допустимый размер суммы');
+  replay(s, true);
   return s;
 }
 export function validDate(date) {
@@ -384,60 +368,50 @@ function validateTarget(state, operation, previous) {
       'Начальный остаток уже есть. Исправьте существующую начальную запись.',
     );
 }
-export function add(s, o, { historicalEdit = false } = {}) {
-  if (!historicalEdit) {
-    validateEntry({ date: new Date().toLocaleDateString('en-CA'), ...o });
-    validateTarget(s, o);
-    if (
-      [o.account, o.to]
-        .filter(Boolean)
-        .some((id) => s.accounts.find((a) => a.id === id)?.archived)
-    )
-      throw Error('Счёт в архиве. Сначала восстановите его.');
-  }
-  if (!historicalEdit && s.debts.find((d) => d.id === o.debt)?.archived)
+export function add(s, fields) {
+  const o = { date: new Date().toLocaleDateString('en-CA'), ...fields };
+  validateEntry(o);
+  validateTarget(s, o);
+  if (
+    [o.account, o.to]
+      .filter(Boolean)
+      .some((id) => s.accounts.find((a) => a.id === id)?.archived)
+  )
+    throw Error('Счёт в архиве. Сначала восстановите его.');
+  if (s.debts.find((d) => d.id === o.debt)?.archived)
     throw Error('Долг в архиве');
-  const debtType = [
-    'debtOpening',
-    'purchase',
-    'creditRefund',
-    'interest',
-    'fees',
-    'repayment',
-  ].includes(o.type);
-  const currency =
-    (debtType
-      ? s.debts.find((d) => d.id === o.debt)?.currency
-      : s.accounts.find((a) => a.id === o.account)?.currency) || 'RUB';
+  const operation = {
+    ...o,
+    id: o.id ?? id(),
+    order: s.operations.reduce(
+      (latest, item) =>
+        item.date === o.date ? Math.max(latest, item.order + 1) : latest,
+      Date.now(),
+    ),
+  };
+  const valued = valueOperation(s, operation);
+  if (operation.type === 'repayment') {
+    const currency = s.accounts.find(
+      (a) => a.id === operation.account,
+    )?.currency;
+    valued.cashRub = rub(operation.cash, currency, s);
+    valued.cashRateToRub = s.rates[currency];
+  }
   return validate({
     ...s,
-    operations: [
-      ...s.operations,
-      {
-        id: id(),
-        date: new Date().toLocaleDateString('en-CA'),
-        order: s.operations.reduce(
-          (latest, item) => Math.max(latest, (item.order || 0) + 1),
-          Date.now(),
-        ),
-        ...o,
-        rub: rub(valuationAmount(o), currency, s),
-        rateToRub: s.rates[currency],
-        ...(o.type === 'repayment'
-          ? {
-              cashRub: rub(
-                o.cash,
-                s.accounts.find((a) => a.id === o.account)?.currency,
-                s,
-              ),
-              cashRateToRub:
-                s.rates[s.accounts.find((a) => a.id === o.account)?.currency],
-            }
-          : {}),
-      },
-    ],
+    operations: [...s.operations, valued],
   });
 }
+
+function valueOperation(state, operation) {
+  const currency = operationCurrency(state, operation);
+  return {
+    ...operation,
+    rub: rub(valuationAmount(operation), currency, state),
+    rateToRub: state.rates[currency],
+  };
+}
+
 export function migrate(legacy) {
   const s = empty();
   s.pending = [
@@ -473,9 +447,14 @@ export function revise(state, operationId, changes) {
     order: previous.order,
   };
   validateEntry(operation, previous);
+  operation.rub = previous.rub;
+  if (Object.hasOwn(previous, 'rateToRub'))
+    operation.rateToRub = previous.rateToRub;
+  else delete operation.rateToRub;
   for (const key of ['account', 'to'])
     if (
-      operation[key] !== previous[key] &&
+      (operation[key] !== previous[key] ||
+        (operation.type !== previous.type && previous.type !== 'adjustment')) &&
       state.accounts.find((a) => a.id === operation[key])?.archived
     )
       throw Error('Выберите активный счёт');
@@ -567,35 +546,13 @@ export function revise(state, operationId, changes) {
           state,
         );
   }
-  if (sameValuation) {
-    operation.rub = previous.rub;
-    return validate({
-      ...state,
-      operations: state.operations.map((item) =>
-        item.id === operationId ? operation : item,
-      ),
-    });
-  }
-  const result = add(
-    {
-      ...state,
-      operations: state.operations.filter((item) => item.id !== operationId),
-    },
-    operation,
-    { historicalEdit: true },
-  );
-  if (
-    operation.type === 'repayment' &&
-    previous.account === operation.account &&
-    previous.cash === operation.cash &&
-    previous.date === operation.date
-  ) {
-    const saved = result.operations.at(-1);
-    saved.cashRub = previous.cashRub;
-    saved.cashRateToRub = previous.cashRateToRub;
-    saved.legacyValuation = previous.legacyValuation;
-  }
-  return validate(result);
+  const updated = sameValuation ? operation : valueOperation(state, operation);
+  return validate({
+    ...state,
+    operations: state.operations.map((item) =>
+      item.id === operationId ? updated : item,
+    ),
+  });
 }
 
 export function percentage(amount, value) {

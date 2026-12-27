@@ -1,4 +1,4 @@
-import { validDate, operationCurrency } from './core.js';
+import { compareOperations, validDate, operationCurrency } from './core.js';
 import { accountMovement } from './accounts.js';
 import { debtMovement } from './debts.js';
 import { operationLabels } from './operation-labels.js';
@@ -80,8 +80,6 @@ export function queryJournal(state, filters, accountId) {
     })
     .sort(
       (a, b) =>
-        b.date.localeCompare(a.date) ||
-        (b.order || 0) - (a.order || 0) ||
-        String(a.id).localeCompare(String(b.id)),
+        compareOperations(b, a) || String(a.id).localeCompare(String(b.id)),
     );
 }

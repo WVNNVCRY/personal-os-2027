@@ -1,5 +1,7 @@
 import {
   add,
+  compareOperations,
+  safeDifference,
   balances,
   id,
   minor,
@@ -30,12 +32,8 @@ export function saveAccount(s, fields, accountId) {
   const name = fields.name.trim();
   if (!name || name.length > 80) throw Error('Название: от 1 до 80 символов');
   if (!accountTypes.includes(fields.type)) throw Error('Выберите тип счёта');
-  const used = s.operations.some(
-    (o) =>
-      (o.account === accountId || o.to === accountId) &&
-      (o.type !== 'opening' || o.amount !== 0),
-  );
-  if (previous && previous.currency !== fields.currency && used)
+  const used = previous && hasHistory(s, accountId);
+  if (used && previous.currency !== fields.currency)
     throw Error('Валюта счёта с операциями недоступна для изменения');
   if (
     (!previous || previous.currency !== fields.currency) &&
@@ -78,26 +76,24 @@ export function archiveAccount(s, accountId) {
     ),
   });
 }
-export function deleteAccount(s, accountId) {
-  if (
+function hasHistory(s, accountId) {
+  return (
+    s.reconciliations?.some((r) => r.account === accountId) ||
     s.operations.some(
       (o) =>
         (o.account === accountId || o.to === accountId) &&
         (o.type !== 'opening' || o.amount !== 0),
     )
-  )
+  );
+}
+
+export function deleteAccount(s, accountId) {
+  if (hasHistory(s, accountId))
     throw Error('У счёта есть история — используйте архив');
   return validate({
     ...s,
     accounts: s.accounts.filter((a) => a.id !== accountId),
     operations: s.operations.filter((o) => o.account !== accountId),
-    ...(s.reconciliations
-      ? {
-          reconciliations: s.reconciliations.filter(
-            (r) => r.account !== accountId,
-          ),
-        }
-      : {}),
   });
 }
 export function reorderAccounts(s, source, destination) {
@@ -144,7 +140,8 @@ export function reconcile(s, account, date, actual, reason, correct = false) {
   )
     throw Error('Проверьте счёт и дату сверки');
   const amount = minor(actual),
-    delta = amount - balanceAt(s, account, date);
+    delta = safeDifference(amount, balanceAt(s, account, date));
+  if (delta === null) throw Error('Превышен допустимый размер суммы');
   let next = s,
     adjustment;
   if (delta) {
@@ -190,7 +187,10 @@ export function replaceAdjustment(s, operationId, changes) {
   const next = revise(s, operationId, { ...changes, account: old.account });
   const before = balances(s).accounts[old.account],
     after = balances(next).accounts[old.account];
-  if (before !== after)
+  if (
+    before !== after ||
+    next.operations.find((o) => o.id === operationId).date !== old.date
+  )
     throw Error('Замена должна сохранять влияние на остаток');
   return next;
 }
@@ -247,9 +247,7 @@ export function accountMovement(operation, accountId) {
 export function recentAccountOperations(state, accountId) {
   return state.operations
     .filter((operation) => accountMovement(operation, accountId) !== null)
-    .sort(
-      (a, b) => b.date.localeCompare(a.date) || (b.order || 0) - (a.order || 0),
-    )
+    .sort((a, b) => compareOperations(b, a))
     .slice(0, 5);
 }
 export function accountActions(state, account) {
@@ -268,13 +266,7 @@ export function accountActions(state, account) {
     ['check', 'Сверить остаток'],
     ['opening', 'Исправить начальный остаток'],
     ['archive', account.archived ? 'Восстановить' : 'В архив'],
-    ...(!state.operations.some(
-      (o) =>
-        (o.account === account.id || o.to === account.id) &&
-        (o.type !== 'opening' || o.amount !== 0),
-    )
-      ? [['delete', 'Удалить']]
-      : []),
+    ...(!hasHistory(state, account.id) ? [['delete', 'Удалить']] : []),
   ];
 }
 
