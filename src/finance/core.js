@@ -39,8 +39,8 @@ export function compareOperations(a, b) {
   return String(a.date).localeCompare(String(b.date)) || a.order - b.order;
 }
 
-export function balances(s) {
-  return replay(s, false);
+export function balances(s, checkHistory = false) {
+  return replay(s, checkHistory);
 }
 
 function replay(s, checkHistory) {
@@ -147,7 +147,7 @@ function replay(s, checkHistory) {
     }
     if (checkHistory && d && (d.principal < 0 || d.interest < 0 || d.fees < 0))
       throw Error(
-        'Операция создаёт отрицательную задолженность. Проверьте даты и распределение',
+        'Операция создаёт отрицательную задолженность. Проверьте даты, уже внесённые погашения и их распределение.',
       );
   }
   return { accounts, debts, ...totals, unvalued };
@@ -169,6 +169,7 @@ export function validate(s) {
       throw Error('Повторяющийся ID');
   const positions = new Set();
   const openings = new Set();
+  const debtOpenings = new Set();
   for (const o of s.operations) {
     if (s.version === 4) {
       for (const value of [o.usd, o.cashUsd]) {
@@ -191,6 +192,10 @@ export function validate(s) {
     if (!Number.isSafeInteger(o.order) || positions.has(position))
       throw Error('Неоднозначный порядок операций за день');
     positions.add(position);
+    if (o.type === 'debtOpening') {
+      if (debtOpenings.has(o.debt)) throw Error('Начальный долг уже есть');
+      debtOpenings.add(o.debt);
+    }
     if (o.type === 'opening') {
       if (openings.has(o.account)) throw Error('Начальный остаток уже есть');
       openings.add(o.account);
@@ -287,15 +292,21 @@ export function validate(s) {
     )
       throw Error('Распределение не совпадает с платежом');
   }
-  if (!Array.isArray(s.obligations || []))
+  if (!Array.isArray(s.obligations ?? []))
     throw Error('Неверные обязательства');
   if (
     new Set((s.obligations || []).map((x) => x.id)).size !==
     (s.obligations || []).length
   )
     throw Error('Повторяющийся период');
+  const startsByDebt = new Map();
   for (const period of s.obligations || []) {
+    const starts = startsByDebt.get(period.debt) ?? new Set();
+    if (starts.has(period.start)) throw Error('Этот период уже подтверждён');
+    starts.add(period.start);
+    startsByDebt.set(period.debt, starts);
     if (
+      !period.id ||
       !s.debts.some((d) => d.id === period.debt) ||
       !Number.isSafeInteger(period.amount) ||
       period.amount < 0 ||
@@ -412,8 +423,7 @@ export function add(s, fields) {
     const currency = s.accounts.find(
       (a) => a.id === operation.account,
     )?.currency;
-    valued.cashRub = rub(operation.cash, currency, s);
-    valued.cashRateToRub = s.rates[currency];
+    Object.assign(valued, cashValuation(s, operation.cash, currency));
   }
   return validate({
     ...s,
@@ -421,11 +431,29 @@ export function add(s, fields) {
   });
 }
 
+// A missing v4 quote leaves the native fact intact. Invalid quotes and overflow still fail.
+function cashValuation(state, cash, currency) {
+  if (state.version === 4 && currency && state.rates[currency] == null)
+    return { cashRub: null, cashRateToRub: null };
+  return {
+    cashRub: rub(cash, currency, state),
+    cashRateToRub: state.rates[currency],
+  };
+}
+
 function valueOperation(state, operation) {
   const currency = operationCurrency(state, operation);
+  const amount = valuationAmount(operation);
+  if (
+    state.version === 4 &&
+    operation.debt &&
+    currency &&
+    state.rates[currency] == null
+  )
+    return { ...operation, rub: amount === 0 ? 0 : null, rateToRub: null };
   return {
     ...operation,
-    rub: rub(valuationAmount(operation), currency, state),
+    rub: rub(amount, currency, state),
     rateToRub: state.rates[currency],
   };
 }
@@ -466,9 +494,17 @@ export function revise(state, operationId, changes) {
   };
   validateEntry(operation, previous);
   operation.rub = previous.rub;
-  if (Object.hasOwn(previous, 'rateToRub'))
-    operation.rateToRub = previous.rateToRub;
-  else delete operation.rateToRub;
+  // The form edits facts. It cannot replace either side's historical evidence.
+  for (const key of [
+    'rateToRub',
+    'usd',
+    'cashUsd',
+    'cashRub',
+    'cashRateToRub',
+  ]) {
+    if (Object.hasOwn(previous, key)) operation[key] = previous[key];
+    else delete operation[key];
+  }
   for (const key of ['account', 'to'])
     if (
       (operation[key] !== previous[key] ||
@@ -489,6 +525,7 @@ export function revise(state, operationId, changes) {
     if (operation.type !== 'repayment')
       for (const key of [
         'cash',
+        'cashUsd',
         'cashRub',
         'cashRateToRub',
         'principal',
@@ -532,12 +569,14 @@ export function revise(state, operationId, changes) {
     ['type', 'date', 'amount', 'openingInterest', 'openingFees'].every(
       (key) => previous[key] === operation[key],
     ) &&
-    ['account', 'debt'].every(
+    (operation.type === 'repayment' ? ['debt'] : ['account', 'debt']).every(
       (key) => (previous[key] || '') === (operation[key] || ''),
     );
   if (
     operation.type === 'repayment' &&
     (operation.amount !== previous.amount ||
+      operation.account !== previous.account ||
+      operation.debt !== previous.debt ||
       operation.cash !== previous.cash) &&
     state.accounts.find((a) => a.id === operation.account)?.currency ===
       state.debts.find((d) => d.id === operation.debt)?.currency &&
@@ -550,20 +589,15 @@ export function revise(state, operationId, changes) {
       previous.account === operation.account &&
       previous.cash === operation.cash &&
       previous.date === operation.date;
-    if (!sameCash)
-      operation.cashRateToRub =
-        state.rates[
-          state.accounts.find((a) => a.id === operation.account)?.currency
-        ];
-    operation.cashRub = sameCash
-      ? previous.cashRub
-      : rub(
-          operation.cash,
-          state.accounts.find((account) => account.id === operation.account)
-            ?.currency,
-          state,
-        );
+    if (!sameCash) {
+      delete operation.cashUsd;
+      const currency = state.accounts.find(
+        (a) => a.id === operation.account,
+      )?.currency;
+      Object.assign(operation, cashValuation(state, operation.cash, currency));
+    }
   }
+  if (!sameValuation) delete operation.usd;
   const updated = sameValuation ? operation : valueOperation(state, operation);
   return validate({
     ...state,
