@@ -10,6 +10,7 @@ import {
   validate,
   rub,
   categoryForOperation,
+  valuationAmount,
 } from './core.js';
 import { today, transferQuote } from './accounts.js';
 export const debtTypes = {
@@ -17,7 +18,20 @@ export const debtTypes = {
   loan: 'Кредит',
   personal: 'Личный долг',
 };
-export const debtTotal = (b) => b.principal + b.interest + b.fees;
+export function debtTotal(b) {
+  const total = b.principal + b.interest + b.fees;
+  if (!Number.isSafeInteger(total))
+    throw Error('Превышен допустимый размер долга');
+  return total;
+}
+export function creditLimit(debt, balance) {
+  if (debt.type !== 'card' || !debt.limit) return null;
+  const total = debtTotal(balance);
+  return {
+    available: Math.max(0, debt.limit - total),
+    excess: Math.max(0, total - debt.limit),
+  };
+}
 export function debtAt(state, debt, date) {
   return balances({
     ...state,
@@ -39,7 +53,7 @@ export function saveDebt(state, fields, debtId) {
   const old = state.debts.find((d) => d.id === debtId);
   if (debtId && !old) throw Error('Долг не найден');
   const name = fields.name.trim();
-  if (!name || name.length > 80 || !debtTypes[fields.type])
+  if (!name || name.length > 80 || !Object.hasOwn(debtTypes, fields.type))
     throw Error('Проверьте название и тип долга');
   if (
     !['RUB', 'USD', 'EUR', ...(old ? [old.currency] : [])].includes(
@@ -62,8 +76,8 @@ export function saveDebt(state, fields, debtId) {
     (old.currency !== fields.currency || old.type !== fields.type)
   )
     throw Error('Тип и валюта закреплены историей');
-  const rate = decimalText(fields.rate || '0');
-  percentage(10000, rate);
+  const rate = decimalText(fields.rate ?? '');
+  if (rate) percentage(10000, rate);
   const mode = fields.minimumMode || 'none';
   if (!['none', 'fixed', 'percent'].includes(mode))
     throw Error('Выберите правило платежа');
@@ -170,10 +184,15 @@ export function confirmObligation(state, debt, fields, periodId) {
   });
 }
 export function obligationState(state, period, date = today()) {
-  const paid = state.operations
-      .filter((o) => o.type === 'repayment' && o.obligation === period.id)
-      .reduce((sum, o) => sum + o.amount, 0),
-    remaining = Math.max(0, period.amount - paid);
+  let paid = 0;
+  for (const o of state.operations) {
+    if (o.type !== 'repayment' || o.obligation !== period.id || o.date > date)
+      continue;
+    paid += o.amount;
+    if (!Number.isSafeInteger(paid))
+      throw Error('Превышен допустимый размер суммы');
+  }
+  const remaining = Math.max(0, period.amount - paid);
   const status = !remaining
     ? 'Оплачен'
     : period.due < date
@@ -208,6 +227,10 @@ export function nextDue(debt, date = today()) {
     : monthlyDate(m === 12 ? y + 1 : y, m === 12 ? 0 : m, day);
 }
 export function repay(state, debt, fields, operationId) {
+  const previous =
+    operationId && state.operations.find((o) => o.id === operationId);
+  if (operationId && (previous?.type !== 'repayment' || previous.debt !== debt))
+    throw Error('Погашение долга не найдено');
   const d = state.debts.find((d) => d.id === debt),
     a = state.accounts.find((a) => a.id === fields.account);
   if (!d || !a || (!operationId && (d.archived || a.archived)))
@@ -242,7 +265,7 @@ export function repay(state, debt, fields, operationId) {
     amount,
     cash: minor(fields.cash),
     ...split,
-    obligation: fields.obligation || '',
+    obligation: fields.obligation ?? previous?.obligation ?? '',
     ...(fields.category !== undefined
       ? {
           category: categoryForOperation(
@@ -304,7 +327,13 @@ export function reorderDebts(state, source, destination) {
 }
 export function forecastInterest(debt, balance) {
   try {
-    const rate = String(debt.rate || 0);
+    if (
+      !['year', 'month'].includes(debt.ratePeriod) ||
+      !Number.isSafeInteger(balance.principal) ||
+      balance.principal < 0
+    )
+      return null;
+    const rate = String(debt.rate ?? '');
     if (!/^\d+(\.\d{1,4})?$/.test(rate)) return null;
     const [whole, fraction = ''] = rate.split('.'),
       scale =
@@ -321,12 +350,12 @@ export function forecastInterest(debt, balance) {
 }
 export { minimum };
 
-export function plannedPayments(state, through) {
+export function plannedPayments(state, through, date = today()) {
   let total = 0,
     unvalued = 0;
   for (const p of state.obligations || []) {
     const d = state.debts.find((d) => d.id === p.debt),
-      remaining = obligationState(state, p).remaining;
+      remaining = obligationState(state, p, date).remaining;
     if (p.due > through || !remaining) continue;
     try {
       const converted = rub(remaining, d.currency, state);
@@ -416,21 +445,23 @@ export function debtMovement(operation) {
     ].includes(operation.type)
   )
     return null;
-  const value =
-    operation.amount +
-    (operation.type === 'debtOpening'
-      ? (operation.openingInterest || 0) + (operation.openingFees || 0)
-      : 0);
+  const value = valuationAmount(operation);
   return ['repayment', 'creditRefund'].includes(operation.type)
     ? -value
     : value;
 }
+const debtActionsWithAmount = ['purchase', 'creditRefund', 'interest', 'fees'];
 export function saveDebtOperation(state, debtId, fields, operationId) {
   const debt = state.debts.find((d) => d.id === debtId),
     previous = state.operations.find((o) => o.id === operationId);
-  if (!debt || (operationId && (!previous || previous.debt !== debtId)))
+  if (
+    !debt ||
+    (operationId &&
+      (previous?.debt !== debtId ||
+        !debtActionsWithAmount.includes(previous.type)))
+  )
     throw Error('Операция долга не найдена');
-  if (!['purchase', 'creditRefund', 'interest', 'fees'].includes(fields.type))
+  if (!debtActionsWithAmount.includes(fields.type))
     throw Error('Выберите действие долга');
   if (!previous && debt.archived)
     throw Error('Сначала восстановите долг из архива');
@@ -477,23 +508,20 @@ export function openingPreview(state, debtId, fields) {
     )
   )
     throw Error('Начальные компоненты не могут быть отрицательными');
-  const current = balances(state).debts[debtId];
-  const preview = {
-    principal: current.principal - old.amount + minor(fields.balance),
-    interest:
-      current.interest -
-      (old.openingInterest || 0) +
-      minor(fields.openingInterest),
-    fees: current.fees - (old.openingFees || 0) + minor(fields.openingFees),
+  // Replay the proposed opening in ledger order, including intermediate deficits.
+  const opening = {
+    ...old,
+    date: fields.date ?? old.date,
+    amount: minor(fields.balance),
+    openingInterest: minor(fields.openingInterest),
+    openingFees: minor(fields.openingFees),
   };
-  if (
-    Object.values(preview).some((n) => n < 0 || !Number.isSafeInteger(n)) ||
-    !Number.isSafeInteger(debtTotal(preview))
-  )
-    throw Error(
-      'Изменение не согласуется с текущими остатками. Проверьте уже внесённые погашения.',
-    );
-  return preview;
+  const history = state.operations.map((o) => (o.id === old.id ? opening : o));
+  const { principal, interest, fees } = balances(
+    { ...state, operations: history },
+    true,
+  ).debts[debtId];
+  return { principal, interest, fees };
 }
 export function deleteObligation(state, debtId, periodId) {
   if (

@@ -86,7 +86,7 @@ export function saveOperation(state, fields, operationId, expected) {
   if (o.type === 'repayment') {
     for (const key of ['cash', 'principal', 'interest', 'fees'])
       o[key] = minor(fields[key]);
-    o.obligation = fields.obligation || '';
+    o.obligation = fields.obligation ?? previous?.obligation ?? '';
   }
   if (previous?.type === 'adjustment' && o.type !== 'adjustment')
     return replaceAdjustment(state, previous.id, o);
