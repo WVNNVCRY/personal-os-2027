@@ -288,6 +288,96 @@ test('A-02 reset and regular saves preserve readable envelopes', async () => {
   assert.deepEqual(await start(), replacement);
   assert.equal((await db.sport.get('main')).revision, 0);
 });
+test('Checkpoint 02: legacy replay, missing rates and target history survive restore and restart', async () => {
+  const { balances } = await import('../src/finance/core.js');
+  const { saveHabit, targetOn } = await import('../src/habits/core.js');
+  const { restoreLocalData, resetLocalData } =
+    await import('../src/storage/reset.js');
+  const habit = {
+    id: 'repeat',
+    version: 1,
+    type: 'repeat',
+    name: 'Test',
+    note: '',
+    target: 2,
+    logs: { '2026-03-08': 2 },
+  };
+  const history = saveHabit(
+    [habit],
+    { ...habit, target: 4 },
+    habit.id,
+    new Date(2026, 2, 8, 12),
+  );
+  const app = {
+    ...legacyApp(),
+    habitTrackers: [habit, { ...history[0], id: 'changed' }],
+  };
+  const finance = financeV2();
+  finance.accounts[0].allowNegative = false;
+  finance.operations.unshift({
+    ...finance.operations[0],
+    id: 'out',
+    type: 'expense',
+    amount: 300,
+    usd: 300,
+    order: 2,
+  });
+  const old = new Dexie(db.name);
+  old.version(1).stores({ state: 'id' });
+  await old.state.add({ id: 'main', data: finance });
+  old.close();
+  raw = JSON.stringify(app);
+  const loaded = await start();
+  assert.deepEqual(loaded.habitTrackers, app.habitTrackers);
+  assert.deepEqual(history[0].targetHistory, [
+    { from: '2026-03-09', target: 4 },
+  ]);
+  assert.equal(targetOn(history[0], '2026-03-08'), 2);
+  assert.equal(targetOn(history[0], '2026-03-09'), 4);
+  const migrated = await snapshot();
+  assert.equal(balances(migrated).accounts['usd-account'], 9700);
+  assert.equal(balances(migrated).unvalued, 2);
+  assert.deepEqual(
+    migrated.operations.map(({ id, order, amount, usd, rub }) => [
+      id,
+      order,
+      amount,
+      usd,
+      rub,
+    ]),
+    [
+      ['out', 2, 300, 300, null],
+      ['old-income', 1, 10000, 10000, null],
+    ],
+  );
+  const saved = await mutate((s) => {
+    s.version = 4;
+    const [expense, income] = s.operations;
+    delete expense.legacyValuation;
+    income.rub = 0;
+    return s;
+  });
+  assert.equal(balances(saved).unvalued, 1);
+  await assert.rejects(
+    mutate((s) => {
+      s.operations[0].order = 1;
+      return s;
+    }),
+    /порядок/,
+  );
+  const sport = (await db.sport.get('main')).data;
+  await resetLocalData(
+    { ...loaded, habitTrackers: [], resetId: 'reset' },
+    storage,
+  );
+  db.close();
+  assert.deepEqual((await start()).habitTrackers, []);
+  await restoreLocalData(loaded, saved, sport, storage);
+  db.close();
+  assert.deepEqual(await start(), loaded);
+  assert.deepEqual(await snapshot(), saved);
+});
+
 test('A-07 stale connection closes and rejects further commands', async () => {
   await start();
   const newer = new Dexie(db.name);
