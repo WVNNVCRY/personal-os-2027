@@ -1,4 +1,4 @@
-import { db } from '../storage/database.js';
+import { db, checkAccess, initialRevision } from '../storage/database.js';
 import { empty, validate, upgradeFinance } from '../finance/data.js';
 import { emptySport, validateSport } from '../sport/data.js';
 
@@ -26,9 +26,18 @@ export async function restoreLocalData(
   const previous = storage.getItem(APP_STORAGE_KEY);
   let wroteLocal = false;
   try {
-    await db.transaction('rw', db.state, db.sport, async () => {
-      await db.state.put({ id: 'main', data: finance });
-      await db.sport.put({ id: 'main', data: sport });
+    await db.transaction('rw', db.meta, db.state, db.sport, async () => {
+      const control = await checkAccess();
+      if (control.phase === 'ready') {
+        if (
+          replacement.schemaVersion !== 1 ||
+          typeof replacement.resetId !== 'string'
+        )
+          throw Error('Неверная версия замены');
+        await db.meta.put({ ...control, resetId: replacement.resetId });
+      }
+      await db.state.put({ id: 'main', ...initialRevision, data: finance });
+      await db.sport.put({ id: 'main', ...initialRevision, data: sport });
       storage.setItem(APP_STORAGE_KEY, serialized);
       wroteLocal = true;
     });

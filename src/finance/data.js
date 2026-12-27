@@ -1,1 +1,1 @@
-export { empty, validate, upgradeFinance } from './core.js';
+export { migrate, empty, validate, upgradeFinance } from './core.js';

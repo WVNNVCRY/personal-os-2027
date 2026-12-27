@@ -125,7 +125,7 @@ export function balances(s) {
 export function validate(s) {
   if (s.rates?.RUB !== '1' || s.baseCurrency !== 'RUB')
     throw Error('Базовая валюта должна быть RUB');
-  if (s.version !== 3) throw Error('Неверная версия');
+  if (![3, 4].includes(s.version)) throw Error('Неверная версия');
   for (const key of [
     'accounts',
     'debts',
@@ -138,12 +138,29 @@ export function validate(s) {
     if (new Set(s[key].map((x) => x.id)).size !== s[key].length)
       throw Error('Повторяющийся ID');
   for (const o of s.operations) {
+    if (s.version === 4) {
+      for (const value of [o.usd, o.cashUsd]) {
+        if (value != null && (!Number.isSafeInteger(value) || value < 0))
+          throw Error('Некорректная оценка USD');
+      }
+    }
+    // v4 separates missing conversion from legacy exemptions and confirmed zero.
+    const missingRate =
+      s.version === 4 &&
+      o.rub === null &&
+      operationCurrency(s, o) !== 'RUB' &&
+      o.rateToRub == null;
+    const missingCashRate =
+      s.version === 4 &&
+      o.cashRub === null &&
+      s.accounts.find((a) => a.id === o.account)?.currency !== 'RUB' &&
+      o.cashRateToRub == null;
     if (
       !Number.isSafeInteger(o.amount) ||
       o.amount < 0 ||
       !(
         (Number.isSafeInteger(o.rub) && o.rub >= 0) ||
-        (o.rub === null && o.legacyValuation === true)
+        (o.rub === null && (o.legacyValuation === true || missingRate))
       ) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(o.date)
     )
@@ -224,7 +241,8 @@ export function validate(s) {
       ) ||
         !(
           (Number.isSafeInteger(o.cashRub) && o.cashRub >= 0) ||
-          (o.cashRub === null && o.legacyValuation === true)
+          (o.cashRub === null &&
+            (o.legacyValuation === true || missingCashRate))
         ) ||
         o.cash <= 0 ||
         o.amount <= 0 ||
@@ -623,7 +641,7 @@ export function operationCurrency(state, o) {
     : state.accounts.find((a) => a.id === o.account)?.currency;
 }
 export function upgradeFinance(state) {
-  if (state.version === 3) return state;
+  if ([3, 4].includes(state.version)) return state;
   if (state.version !== 2) throw Error('Неверная версия финансов');
   if (state.rates?.USD !== '1')
     throw Error('Неверный базовый курс старой версии');
