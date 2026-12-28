@@ -132,7 +132,7 @@ function decide(area, command, current, row) {
   const { operationId, base } = command;
   if (base.resetId !== current.resetId)
     return { status: 'conflict', version: current, code: 'stale_generation' };
-  if (row.lastOperationId === operationId) {
+  if (operationId && row.lastOperationId === operationId) {
     if (row.revision !== base.revisions[area] + 1)
       return { status: 'conflict', version: current, code: 'operation_reuse' };
     return { status: 'committed', version: current, replayed: true };
@@ -166,6 +166,7 @@ async function transaction(
   change,
   derive = false,
   progress = {},
+  locked = false,
 ) {
   const table = tableFor(area);
   const app = area === 'app';
@@ -174,7 +175,8 @@ async function transaction(
   const multiple = dependencies.length > 1;
   const consistent = multiple || (app && !!getPlatform().locks?.request);
   const mode = consistent ? 'exclusive' : 'shared';
-  return guarded(
+  const schedule = locked ? (_, run) => run() : guarded;
+  return schedule(
     mode,
     () =>
       db.transaction(
@@ -281,7 +283,7 @@ export async function execute(area, command, change) {
   const result = await commit(area, command, change, false);
   return { ...result, operationId: command?.operationId, scope: area };
 }
-async function commit(area, command, change, derive) {
+async function commit(area, command, change, derive, locked = false) {
   const progress = {};
   let request, result;
   try {
@@ -301,11 +303,12 @@ async function commit(area, command, change, derive) {
     return { status: 'invalid', code: 'invalid_command' };
   }
   try {
-    result = await transaction(area, request, change, derive, progress);
+    result = await transaction(area, request, change, derive, progress, locked);
   } catch (error) {
     // setItem returning is final even if the read-only Dexie transaction later fails.
     if (progress.saved) result = progress.saved;
     else if (progress.attempted && !progress.aborted) {
+      if (locked) return { status: 'unknown', code: 'unconfirmed' };
       try {
         const latest = await read(area);
         if (
@@ -449,4 +452,46 @@ export function readBundle() {
       };
     }),
   );
+}
+
+// R06 owns exclusive across separate draft and domain transactions. Never
+// request another lock while checking a lost reply or recovering pending.
+export function withDraftLock(run) {
+  return guarded('exclusive', async () => {
+    const control = await checkAccess({ allowPending: true });
+    if (control.pending != null) return pending;
+    if (control.phase !== 'ready') throw Error('Запуск не завершён');
+    let active = true;
+    const inspect = async (area, { base, operationId }) => {
+      if (!active) throw Error('Секция завершена');
+      const revisions = {};
+      let target;
+      for (const key of Object.keys(base.revisions)) {
+        const row =
+          key === 'app'
+            ? appRow(control.resetId)
+            : await tableFor(key).get('main');
+        checkVersion(row);
+        revisions[key] = row.revision;
+        if (key === area) target = row;
+      }
+      const current = version(control.resetId, revisions);
+      return decide(area, { base, operationId }, current, target)?.status;
+    };
+    let dispatched = false;
+    const executeLocked = async (area, command, change) => {
+      if (!active || dispatched) throw Error('Секция завершена');
+      dispatched = true;
+      return commit(area, command, change, false, true);
+    };
+    try {
+      return await run({
+        resetId: control.resetId,
+        inspect,
+        execute: executeLocked,
+      });
+    } finally {
+      active = false;
+    }
+  });
 }
