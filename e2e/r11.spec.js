@@ -42,6 +42,23 @@ for (const theme of ['dark', 'light']) {
         .getByRole('dialog')
         .getByLabel('Название', { exact: true });
       await input.fill('R11 draft');
+      const draftState = () =>
+        input.evaluate((el) => {
+          const { x, y, width, height } = el
+            .closest('[role="dialog"]')
+            .getBoundingClientRect();
+          return [
+            el.selectionStart,
+            el.selectionEnd,
+            x,
+            y,
+            width,
+            height,
+            el.matches(':focus-visible'),
+          ];
+        });
+      await input.press('ArrowLeft');
+      const before = await draftState();
       await toggle(other).press('Enter');
       await expect(root).toHaveAttribute(
         'data-theme',
@@ -49,6 +66,7 @@ for (const theme of ['dark', 'light']) {
       );
       await expect(input).toHaveValue('R11 draft');
       await expect(input).toBeFocused();
+      expect(await draftState()).toEqual(before);
     });
   }
 }

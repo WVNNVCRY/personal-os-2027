@@ -11,7 +11,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import FinanceDialog from '../components/FinanceDialog';
-import Input from '../components/Input';
+import Input, { InputField } from '../components/Input';
 import Select from '../components/Select';
 import {
   dateKey,
@@ -40,16 +40,14 @@ function HabitForm({ habit, onSubmit }) {
         onSubmit(fields);
       }}
     >
-      <label className="field">
-        Название
-        <Input
-          name="name"
-          required
-          maxLength={80}
-          defaultValue={habit?.name || ''}
-          placeholder={type === 'quit' ? 'Без курения' : 'Читать каждый день'}
-        />
-      </label>
+      <InputField
+        label="Название"
+        name="name"
+        required
+        maxLength={80}
+        defaultValue={habit?.name || ''}
+        placeholder={type === 'quit' ? 'Без курения' : 'Читать каждый день'}
+      />
       <label className="field">
         Как отслеживать
         <Select

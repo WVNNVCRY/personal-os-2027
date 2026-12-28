@@ -123,4 +123,16 @@ const Input = forwardRef(function Input(
     </>
   );
 });
+// Keep validation feedback in the description, outside the label's name.
+export function InputField({ label, id, ...props }) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+  return (
+    <div className="field">
+      <label htmlFor={fieldId}>{label}</label>
+      <Input id={fieldId} {...props} />
+    </div>
+  );
+}
+
 export default Input;

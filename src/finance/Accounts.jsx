@@ -2,7 +2,7 @@ import { HelpLink } from './FinanceHelp.jsx';
 import React, { useEffect, useRef, useState, useId } from 'react';
 import { ActionIcon } from './EntityContext.jsx';
 import { MoreHorizontal, ChevronRight } from 'lucide-react';
-import Input from '../components/Input';
+import Input, { InputField } from '../components/Input';
 import Select from '../components/Select';
 import { balances, minor, revise, rub } from './core';
 import { activeQuote, DAY, SOURCES } from './rates.js';
@@ -70,16 +70,14 @@ export function AccountForm({ account, apply, close, state, onSaved }) {
       <h3>{account ? 'Редактировать счёт' : 'Добавить счёт'}</h3>
       {error && <p role="alert">{error}</p>}
       <div className="finance-fields">
-        <label className="field">
-          Название
-          <Input
-            name="name"
-            required
-            maxLength={80}
-            value={name}
-            onChange={(e) => Name(e.target.value)}
-          />
-        </label>
+        <InputField
+          label="Название"
+          name="name"
+          required
+          maxLength={80}
+          value={name}
+          onChange={(e) => Name(e.target.value)}
+        />
         <label className="field">
           Валюта
           <Select

@@ -1,3 +1,4 @@
+import { appKey } from '../tests/fixtures/r02.js';
 import { test, expect } from './fixtures';
 import { mkdirSync } from 'node:fs';
 import {
@@ -179,12 +180,33 @@ test('custom lists work inside dialogs and controlled sections', async ({
   );
   await dialog.getByRole('button', { name: 'Сохранить', exact: true }).click();
   await expect(page.getByText('UI test task', { exact: true })).toBeVisible();
+  const readApp = () =>
+    page.evaluate((key) => JSON.parse(localStorage.getItem(key)), appKey);
+  const afterTask = await readApp();
   await page.getByRole('button', { name: 'Английский', exact: true }).click();
-  await choose(
-    page,
-    page.getByRole('combobox', { name: 'Уровень английского' }),
-    'B2',
-  );
+  const level = page.getByRole('combobox', { name: 'Уровень английского' });
+  // Navigation also writes app. The English section mounts after its commit.
+  await expect(level).toBeVisible();
+  const before = await readApp();
+  expect(before).toMatchObject({
+    active: 'english',
+    resetId: afterTask.resetId,
+    revision: afterTask.revision + 1,
+    tasks: afterTask.tasks,
+  });
+  expect(before.lastOperationId).not.toBe(afterTask.lastOperationId);
+  await choose(page, level, 'B2');
+  // The controlled value is published after the exclusive app write completes.
+  await expect(level).toHaveText('B2');
+  const saved = await readApp();
+  expect(saved.lastOperationId).not.toBe(before.lastOperationId);
+  expect(saved).toMatchObject({
+    active: 'english',
+    resetId: before.resetId,
+    revision: before.revision + 1,
+    englishLevel: 'B2',
+    tasks: before.tasks,
+  });
   await page.reload();
   await expect(
     page.getByRole('combobox', { name: 'Уровень английского' }),

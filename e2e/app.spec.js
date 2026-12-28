@@ -53,6 +53,7 @@ async function operation(
     accountName,
     debtName,
     currency = 'RUB',
+    beforeSave,
     ...components
   },
 ) {
@@ -129,6 +130,7 @@ async function operation(
     );
   for (const [name, value] of Object.entries(components))
     await fill(page, f.locator(`[name="${name}"]`), value);
+  await beforeSave?.(f);
   await f.getByRole('button', { name: 'Сохранить операцию' }).click();
 }
 const row = (page, title) =>
@@ -329,6 +331,25 @@ test('manual FX values a foreign account and preserves historical expense', asyn
     amount: '10',
     accountName: 'Euro account',
     currency: 'EUR',
+    beforeSave: async (operation) => {
+      const date = await operation
+        .getByLabel('Дата', { exact: true })
+        .inputValue();
+      await operation
+        .getByRole('button', { name: 'Проверить пересчёт', exact: true })
+        .click();
+      const side = operation.locator('[data-valuation]');
+      await expect(side.locator('legend')).toContainText(date);
+      await side.getByLabel('RUB за 1 USD').fill('100');
+      await side.getByLabel('RUB за 1 EUR').fill('125');
+      const consent = side.getByRole('checkbox', {
+        name: /Подтверждаю.*ручной ввод/,
+      });
+      await expect(consent).not.toBeChecked();
+      await expect(side).toContainText('12,50 USD');
+      await consent.check();
+      await expect(consent).toBeChecked();
+    },
   });
   await expect(card(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
   await financeSection(page, 'Настройки финансов');
