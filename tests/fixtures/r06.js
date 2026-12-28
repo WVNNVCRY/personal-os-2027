@@ -4,7 +4,7 @@ import { startup } from '../../src/storage/startup.js';
 import { draftOwner } from '../../src/storage/drafts.js';
 import { read, execute } from '../../src/storage/protocol.js';
 import { createHabits } from '../../src/habits/api.js';
-import { increment, restart, saveHabit } from '../../src/habits/core.js';
+import { saveHabit } from '../../src/habits/core.js';
 import { createFinance } from '../../src/finance/api.js';
 import { saveAccount } from '../../src/finance/accounts.js';
 import { saveDebt, repay } from '../../src/finance/debts.js';
@@ -12,6 +12,7 @@ import { balances } from '../../src/finance/core.js';
 
 export const initial = {
   ...legacyApp(),
+  theme: 'light',
   habitTrackers: [
     ...saveHabit([], { name: 'Repeat', type: 'repeat', target: 2 }),
     ...saveHabit([], { name: 'Quit', type: 'quit', start: '2025-01-01T10:00' }),
@@ -66,22 +67,24 @@ export async function prepare(type, environment) {
           fees: '0',
           cash: '125',
         }
-      : { id: data.habitTrackers[type === 'mark' ? 0 : 1].id };
+      : {
+          id: data.habitTrackers[type === 'mark' ? 0 : 1].id,
+          now: Date.now(),
+          ...(type === 'mark' ? { delta: 1 } : {}),
+        };
   return { base, type, payload };
 }
 
 export function form(type, reply = async (send) => send()) {
   const handlers = {
     commands: {
-      mark: (items, { id }) => increment(items, id, 1),
-      restart: (items, { id }) => restart(items, id),
       payment: (data, fields) => repay(data, data.debts[0].id, fields),
     },
   };
   const finance = type === 'payment';
   const factory = finance ? createFinance : createHabits;
   return draftOwner(type, finance ? 'finance' : 'app', (repo) => {
-    const api = factory(repo, handlers);
+    const api = factory(repo, finance ? handlers : undefined);
     return { execute: (request) => reply(() => api.execute(request)) };
   });
 }

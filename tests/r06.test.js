@@ -256,3 +256,118 @@ test('A-06 reload finds the original receipt before any form is opened', async (
   assert.equal((await facts('restart')).count, 1);
   assert.equal(await db.drafts.count(), 0);
 });
+
+test('Checkpoint 04: R05 rollback restores R21 input, theme conflict requires explicit rebase', async () => {
+  const input = await prepare('mark', environment);
+  const api = form('mark');
+  const { draft } = await api.save(input);
+  let interrupted = false;
+  const offline = {
+    getItem() {
+      if (interrupted) throw Error('offline');
+      return raw;
+    },
+    setItem(key, value) {
+      storage.setItem(key, value);
+      interrupted = true;
+    },
+  };
+  await assert.rejects(
+    resetLocalData(initial, offline, { locks }),
+    (error) => error.cause?.message === 'offline',
+  );
+  assert.ok((await db.meta.get('control')).pending);
+  await reopen();
+  assert.equal((await db.meta.get('control')).pending, null);
+  const next = form('mark');
+  assert.deepEqual((await next.restore(draft.id)).draft, draft);
+  assert.equal((await advance()).status, 'committed');
+  const conflict = await next.submit(draft);
+  assert.equal(conflict.status, 'conflict');
+  assert.deepEqual(conflict.draft.payload, input.payload);
+  assert.equal((await facts('mark')).count, 0);
+  const fresh = await read('app');
+  const updated = await next.save({
+    ...input,
+    payload: conflict.draft.payload,
+    base: fresh.version,
+  });
+  assert.equal(updated.storage, 'durable');
+  assert.equal((await next.discard(conflict.draft)).status, 'discarded');
+  assert.equal((await next.submit(updated.draft)).status, 'committed');
+  const after = await read('app');
+  assert.equal(after.data.theme, 'dark');
+  assert.deepEqual(after.data.habitTrackers[1], fresh.data.habitTrackers[1]);
+  assert.equal((await facts('mark')).count, 1);
+});
+
+test('Checkpoint 04: a delayed restart response cannot resurrect input across reset', async () => {
+  const input = await prepare('restart', environment);
+  let release;
+  const delayed = new Promise((resolve) => {
+    release = resolve;
+  });
+  let signal;
+  const written = new Promise((resolve) => {
+    signal = resolve;
+  });
+  const api = form('restart', async (send) => {
+    const result = await send();
+    signal(result);
+    await delayed;
+    return result;
+  });
+  const { draft } = await api.save(input);
+  const pending = api.submit(draft);
+  const reset = written.then((result) => {
+    release();
+    assert.equal(result.status, 'committed');
+    return resetLocalData(initial, storage, { locks });
+  });
+  await Promise.all([pending, reset]);
+  await reopen();
+  assert.deepEqual(await api.list(), []);
+  assert.equal((await api.submit(draft)).status, 'conflict');
+  assert.equal((await api.save(draft)).status, 'isolated');
+  assert.equal((await facts('restart')).count, 0);
+});
+
+for (const type of ['payment', 'restart', 'mark']) {
+  test(
+    'Checkpoint 04: later writer hides interrupted receipt for ' + type,
+    async () => {
+      const input = await prepare(type, environment);
+      const api = form(type, async (send) => {
+        assert.equal((await send()).status, 'committed');
+        return { status: 'unknown' };
+      });
+      const { draft } = await api.save(input);
+      const remove = db.drafts.delete;
+      try {
+        db.drafts.delete = async () => {
+          throw Error('interrupted cleanup');
+        };
+        assert.equal((await api.submit(draft)).status, 'unknown');
+      } finally {
+        db.drafts.delete = remove;
+      }
+      const receipt = await db.drafts.get(draft.id);
+      assert.equal(receipt.operationId, (await facts(type)).operationId);
+      const area = type === 'payment' ? 'finance' : 'app';
+      const { version: base } = await read(area);
+      const later = await execute(
+        area,
+        { operationId: 'competing', base },
+        (data) => ({ data }),
+      );
+      assert.equal(later.status, 'committed');
+      await reopen();
+      const recovered = await api.restore(draft.id);
+      assert.equal(recovered.status, 'conflict');
+      assert.deepEqual(recovered.draft, receipt);
+      assert.equal((await api.submit(recovered.draft)).status, 'conflict');
+      assert.equal((await facts(type)).count, 1);
+      assert.equal((await facts(type)).operationId, 'competing');
+    },
+  );
+}
