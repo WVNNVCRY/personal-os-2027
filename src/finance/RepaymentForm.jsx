@@ -134,8 +134,12 @@ export function RepaymentForm({
   return (
     <form
       className="panel form-panel"
-      onInput={() => onInvalidate?.()}
-      onChange={() => onInvalidate?.()}
+      onInput={(event) => {
+        if (!event.target.closest('[data-valuation]')) onInvalidate?.();
+      }}
+      onChange={(event) => {
+        if (!event.target.closest('[data-valuation]')) onInvalidate?.();
+      }}
       onSubmit={(e) => {
         e.preventDefault();
         const title = new FormData(e.currentTarget).get('title');

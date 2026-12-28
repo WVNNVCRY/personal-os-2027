@@ -1,3 +1,4 @@
+import { QuoteReview } from './QuoteReview.jsx';
 import React, { useState } from 'react';
 import { OperationContext, OperationReview } from './OperationReview.jsx';
 import Input from '../components/Input';
@@ -77,20 +78,32 @@ export default function OperationEditor({
     [error, E] = useState(''),
     [generation, Generation] = useState(0);
   const [more, More] = useState(!!previous);
+  const [reviewRow, Review] = useState(null);
+  const [choices, Choices] = useState(new Map());
   const visiblePreview = previewState === state ? preview : null;
+  const review = visiblePreview && reviewRow && (
+    <QuoteReview
+      state={state}
+      operations={[reviewRow]}
+      choices={choices}
+      change={Choices}
+      hidden={hidden}
+    />
+  );
   const checkPreview = (data) => {
     try {
-      P(
-        operationPreview(
-          state,
-          saveOperation(
-            state,
-            { ...data, title: data.title?.trim() || labels[data.type] },
-            previous?.id,
-            previous,
-          ),
-        ),
+      const next = saveOperation(
+        state,
+        { ...data, title: data.title?.trim() || labels[data.type] },
+        previous?.id,
+        previous,
       );
+      const row = previous
+        ? next.operations.find((o) => o.id === previous.id)
+        : next.operations.at(-1);
+      Review(row);
+      Choices(new Map());
+      P(operationPreview(state, next));
       PS(state);
       Checked(true);
       E('');
@@ -178,7 +191,12 @@ export default function OperationEditor({
   );
   const save = async (data) => {
     E('');
+    if (choices.size && preview && !visiblePreview) {
+      E('Данные изменились. Проверьте пересчёт и подтвердите курс заново.');
+      return false;
+    }
     const result = await onSave({
+      confirmations: visiblePreview ? [...choices.values()] : [],
       ...data,
       title: data.title?.trim() || labels[data.type],
     });
@@ -221,6 +239,7 @@ export default function OperationEditor({
           }}
           review={
             <>
+              {review}
               <OperationReview
                 preview={visiblePreview}
                 stale={checked && !visiblePreview}
@@ -462,13 +481,21 @@ export default function OperationEditor({
             )}
           </div>
           {previous && (
-            <OperationReview
-              preview={visiblePreview}
-              stale={checked && !visiblePreview}
-              hidden={hidden}
-            />
+            <>
+              {review}
+              <OperationReview
+                preview={visiblePreview}
+                stale={checked && !visiblePreview}
+                hidden={hidden}
+              />
+            </>
           )}
         </div>
+        {!hidden && !visiblePreview && (
+          <p className="small-note">
+            Чтобы указать курс для оценки в USD, нажмите «Проверить пересчёт».
+          </p>
+        )}
         <div className="form-actions operation-edit-actions">
           <button className="primary-btn">
             {busy ? 'Сохраняем…' : 'Сохранить операцию'}
@@ -487,7 +514,10 @@ export default function OperationEditor({
           )}
         </div>
         {!previous && visiblePreview && (
-          <OperationReview preview={visiblePreview} hidden={hidden} />
+          <>
+            {review}
+            <OperationReview preview={visiblePreview} hidden={hidden} />
+          </>
         )}
       </fieldset>
     </form>

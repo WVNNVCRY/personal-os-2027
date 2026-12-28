@@ -1,3 +1,4 @@
+import { valuationBindings } from './valuation.js';
 import { decimalText } from '../components/decimal.js';
 import { divideDecimal } from './divide.js';
 export const empty = () => ({
@@ -444,12 +445,7 @@ function cashValuation(state, cash, currency) {
 function valueOperation(state, operation) {
   const currency = operationCurrency(state, operation);
   const amount = valuationAmount(operation);
-  if (
-    state.version === 4 &&
-    operation.debt &&
-    currency &&
-    state.rates[currency] == null
-  )
+  if (state.version === 4 && currency && state.rates[currency] == null)
     return { ...operation, rub: amount === 0 ? 0 : null, rateToRub: null };
   return {
     ...operation,
@@ -599,6 +595,26 @@ export function revise(state, operationId, changes) {
   }
   if (!sameValuation) delete operation.usd;
   const updated = sameValuation ? operation : valueOperation(state, operation);
+  if (
+    previous.valuations ||
+    previous.valuationBindings ||
+    previous.legacyValuation
+  ) {
+    const bindings = valuationBindings(state, updated);
+    const original =
+      previous.valuationBindings ?? valuationBindings(state, previous);
+    const retained = {};
+    for (const [side, fact] of Object.entries(bindings)) {
+      const old = original[side] ?? previous.valuations?.[side]?.USD?.fact;
+      if (old && Object.keys(fact).every((key) => fact[key] === old[key])) {
+        if (previous.valuations?.[side])
+          retained[side] = previous.valuations[side];
+      } else if (side !== 'received')
+        delete updated[side === 'cash' ? 'cashUsd' : 'usd'];
+    }
+    updated.valuations = retained;
+    updated.valuationBindings = bindings;
+  }
   return validate({
     ...state,
     operations: state.operations.map((item) =>
@@ -672,26 +688,30 @@ export function upgradeFinance(state) {
 }
 export function valueHistorical(state, operationId, rate, cashRate) {
   const o = state.operations.find((o) => o.id === operationId);
-  if (!o || !o.legacyValuation) throw Error('Историческая операция не найдена');
+  if (!o || (!o.legacyValuation && state.version !== 4))
+    throw Error('Историческая операция не найдена');
+  if (o.rub != null && (o.type !== 'repayment' || o.cashRub != null))
+    throw Error('Оценка уже сохранена');
   const currency = operationCurrency(state, o),
     valuation = {
       ...state,
       rates: { ...state.rates, [currency]: String(rate) },
     };
-  if (currency === 'RUB' && String(rate) !== '1')
+  if (o.rub == null && currency === 'RUB' && String(rate) !== '1')
     throw Error('Курс RUB должен быть 1');
   const updated = {
     ...o,
-    rub: rub(valuationAmount(o), currency, valuation),
-    rateToRub: String(rate),
-    valuationSource: 'manual-historical',
+    rub: o.rub ?? rub(valuationAmount(o), currency, valuation),
+    rateToRub: o.rub == null ? String(rate) : o.rateToRub,
+    valuationSource: o.rub == null ? 'manual-historical' : o.valuationSource,
+    ...(o.rub == null ? { rateDate: o.date } : {}),
   };
-  if (o.type === 'repayment') {
+  if (o.type === 'repayment' && o.cashRub == null) {
     const cashCurrency = state.accounts.find(
       (a) => a.id === o.account,
     )?.currency;
     const selected =
-      cashCurrency === currency
+      cashCurrency === currency && o.rub == null
         ? rate
         : cashCurrency === 'RUB'
           ? '1'
@@ -701,6 +721,8 @@ export function valueHistorical(state, operationId, rate, cashRate) {
       rates: { ...state.rates, [cashCurrency]: String(selected) },
     });
     updated.cashRateToRub = String(selected);
+    updated.cashRateDate = o.date;
+    updated.cashValuationSource = 'manual-historical';
   }
   return validate({
     ...state,

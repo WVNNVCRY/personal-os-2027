@@ -9,6 +9,8 @@ import {
   allJournal,
 } from './helpers';
 import { mkdirSync } from 'node:fs';
+const calculationResult = (dialog) =>
+  dialog.getByRole('status', { name: 'Результат пересчёта', exact: true });
 const stat = (p, name) =>
   p
     .locator('.finance-summary > div')
@@ -98,20 +100,20 @@ for (const theme of ['dark', 'light'])
     await expect(original).toContainText('10,00');
     await fill(p, d.getByLabel('Сумма', { exact: true }), '20');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
-    await expect(d.getByRole('status')).toContainText('990,00');
-    await expect(d.getByRole('status')).toContainText('980,00');
+    await expect(calculationResult(d)).toContainText('990,00');
+    await expect(calculationResult(d)).toContainText('980,00');
     await expect(stat(p, 'Активы')).toHaveText('990,00 ₽');
     await expect(original).toContainText('10,00');
     await fill(p, d.getByLabel('Сумма', { exact: true }), '5000');
-    await expect(d.getByRole('status')).toHaveCount(0);
+    await expect(calculationResult(d)).toHaveCount(0);
     await expect(review).toContainText('Проверьте пересчёт ещё раз');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
     await expect(d.getByRole('alert')).toContainText('Недостаточно средств');
-    await expect(d.getByRole('status')).toHaveCount(0);
+    await expect(calculationResult(d)).toHaveCount(0);
     await fill(p, d.getByLabel('Сумма', { exact: true }), '20');
     await p.emulateMedia({ reducedMotion: 'reduce' });
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
-    await expect(d.getByRole('status')).toHaveCSS('animation-name', 'none');
+    await expect(calculationResult(d)).toHaveCSS('animation-name', 'none');
     for (const width of [1440, 760, 480, 320]) {
       await p.setViewportSize({ width, height: 900 });
       expect(
@@ -135,7 +137,7 @@ for (const theme of ['dark', 'light'])
     await fill(p, d.getByLabel('Сумма', { exact: true }), '20');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).focus();
     await p.keyboard.press('Enter');
-    await expect(d.getByRole('status')).toContainText('980,00');
+    await expect(calculationResult(d)).toContainText('980,00');
     await d
       .getByRole('button', { name: 'Сохранить операцию', exact: true })
       .click();
@@ -159,7 +161,7 @@ for (const theme of ['dark', 'light'])
       .click();
     await fill(p, d.getByLabel('Сумма', { exact: true }), '30');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
-    await expect(d.getByRole('status')).toContainText('970,00');
+    await expect(calculationResult(d)).toContainText('970,00');
     await d
       .getByRole('button', { name: 'Сохранить операцию', exact: true })
       .click();
@@ -209,16 +211,16 @@ test('repayment review validates splits, clears stale quotes and keeps principal
   d = p.getByRole('dialog', { name: 'Изменить операцию' });
   await fill(p, d.getByLabel('Сумма погашения, RUB', { exact: true }), '30');
   await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
-  await expect(d.getByRole('status')).toContainText('960,00');
+  await expect(calculationResult(d)).toContainText('960,00');
   await expect(stat(p, 'Активы')).toHaveText('970,00 ₽');
   await expect(stat(p, 'Долги')).toHaveText('80,00 ₽');
   await fill(p, d.getByLabel('Основной долг', { exact: true }), '31');
-  await expect(d.getByRole('status')).toHaveCount(0);
+  await expect(calculationResult(d)).toHaveCount(0);
   await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
   await expect(d.getByRole('alert')).toBeVisible();
   await fill(p, d.getByLabel('Основной долг', { exact: true }), '30');
   await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
-  await expect(d.getByRole('status')).toContainText('70,00');
+  await expect(calculationResult(d)).toContainText('70,00');
   await d
     .getByRole('button', { name: 'Сохранить погашение', exact: true })
     .click();
@@ -238,7 +240,7 @@ test('external edits invalidate the displayed calculation and cannot be overwrit
   const d = p.getByRole('dialog', { name: 'Изменить операцию' });
   await fill(p, d.getByLabel('Сумма', { exact: true }), '20');
   await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
-  await expect(d.getByRole('status')).toContainText('980,00');
+  await expect(calculationResult(d)).toContainText('980,00');
   const other = await context.newPage();
   await other.goto('./');
   await other.getByRole('button', { name: 'Финансы', exact: true }).click();
@@ -252,7 +254,7 @@ test('external edits invalidate the displayed calculation and cannot be overwrit
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
   await expect(otherDialog).toHaveCount(0);
-  await expect(d.getByRole('status')).toHaveCount(0);
+  await expect(calculationResult(d)).toHaveCount(0);
   await expect(
     d.getByRole('complementary', { name: 'Результат пересчёта' }),
   ).toContainText('Данные изменились');

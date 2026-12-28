@@ -1,3 +1,5 @@
+import { currencyRate } from './divide.js';
+export { convertMinor } from './divide.js';
 import { decimal, divideDecimal } from './divide.js';
 export { divideDecimal };
 // RUB per native currency unit; RUB is the analytics base.
@@ -123,11 +125,6 @@ export function setRateMode(state, mode) {
       mode === 'manual' ? 'manual' : 'automatic',
     );
   return next;
-}
-function currencyRate(value) {
-  const rate = decimal(value);
-  if (rate.scale > 100000000n) throw RangeError('Точность курса — до 8 знаков');
-  return rate;
 }
 
 export function setManualQuotes(state, quotes, now = Date.now()) {
@@ -281,24 +278,6 @@ export function applyAutomatic(state, snapshot, requestId) {
   );
 }
 
-// q is RUB per unit. Never round an intermediate amount in RUB.
-export function convertMinor(amount, from, to, rates) {
-  if (!Number.isSafeInteger(amount)) throw RangeError('Invalid minor units');
-  if (amount === 0 || from === to) return amount || 0;
-  function quote(code) {
-    if (code === 'RUB') return decimal('1');
-    return currencyRate(rates?.[code]);
-  }
-  const a = quote(from),
-    b = quote(to);
-  const divisor = b.number * a.scale;
-  const magnitude =
-    (BigInt(Math.abs(amount)) * a.number * b.scale + divisor / 2n) / divisor;
-  const result = Number(amount < 0 ? -magnitude : magnitude);
-  if (!Number.isSafeInteger(result)) throw RangeError('Conversion overflow');
-  return result;
-}
-
 export function currentBasis(state, now = Date.now()) {
   const snapshot = activeQuote(state);
   const rates = state.version === 2 ? snapshot?.quotesRub : state.rates;
@@ -316,5 +295,21 @@ export function currentBasis(state, now = Date.now()) {
             snapshot.nextUpdateAt ?? Infinity,
             snapshot.fetchedAt + DAY,
           )),
+  };
+}
+
+export function proposal(state, fact) {
+  const basis = currentBasis(state);
+  if (!Number.isFinite(basis.asOf) || basis.source === 'legacy') return null;
+  const date = new Date(basis.asOf).toISOString().slice(0, 10);
+  if (date !== fact.date || !basis.rates.USD || !basis.rates[fact.currency])
+    return null;
+  return {
+    fact,
+    date,
+    asOf: basis.asOf,
+    source: basis.source,
+    fetchedAt: basis.fetchedAt,
+    rates: basis.rates,
   };
 }

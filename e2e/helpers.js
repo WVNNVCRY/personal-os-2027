@@ -1,3 +1,4 @@
+import { database } from '../tests/fixtures/r02.js';
 export async function choose(page, control, label) {
   if (!(await control.count())) {
     const groups = page
@@ -71,4 +72,26 @@ export async function allJournal(page) {
     '#finance-journal details:not([open]) > summary',
   );
   if (await filters.count()) await filters.click();
+}
+
+export async function readFinanceSnapshot(page) {
+  return page.evaluate(async (name) => {
+    const request = indexedDB.open(name);
+    const db = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const read = db
+        .transaction('state', 'readonly')
+        .objectStore('state')
+        .get('main');
+      return await new Promise((resolve, reject) => {
+        read.onsuccess = () => resolve(read.result.data);
+        read.onerror = () => reject(read.error);
+      });
+    } finally {
+      db.close();
+    }
+  }, database);
 }
