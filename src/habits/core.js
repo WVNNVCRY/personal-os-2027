@@ -6,7 +6,7 @@ export function localInput(value = Date.now()) {
   const d = new Date(value);
   return `${dateKey(d)}T${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
 }
-function startInstant(value, now) {
+export function startInstant(value, now) {
   const n = new Date(value).getTime();
   if (
     !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(value) ||
@@ -152,7 +152,8 @@ export function saveHabit(items, fields, habitId, now = Date.now()) {
     h.logs = old?.logs || {};
   } else {
     h.startedAt =
-      old && fields.start === localInput(old.startedAt)
+      old &&
+      (fields.start === undefined || fields.start === localInput(old.startedAt))
         ? old.startedAt
         : startInstant(fields.start, now);
     h.attempts = old?.attempts || [];
@@ -233,7 +234,11 @@ export function quitStats(h, now = Date.now()) {
       Math.max(value, elapsed(attempt.start, Date.parse(attempt.end)).total),
     current.total,
   );
-  return { ...current, bestDays: Math.floor(best / 86400) };
+  return {
+    ...current,
+    clockError: now < Date.parse(h.startedAt),
+    bestDays: Math.floor(best / 86400),
+  };
 }
 export function restart(items, id, now = Date.now()) {
   const h = items.find((h) => h.id === id);

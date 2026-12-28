@@ -1,3 +1,4 @@
+import { appKey } from '../tests/fixtures/r02.js';
 import { test, expect } from './fixtures';
 import { choose } from './helpers';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -107,12 +108,16 @@ test('quit timer ticks from persisted start; restart requires confirmation and p
   const c = card(page, 'Без курения'),
     timer = c.getByRole('timer');
   await expect(timer.locator('strong')).toHaveText(['03', '02', '00', '00']);
+  const snapshot = () =>
+    page.evaluate((key) => localStorage.getItem(key), appKey);
+  const original = await snapshot();
   await page.clock.setFixedTime(new Date('2026-12-22T12:00:05Z'));
   await expect(timer.locator('strong').last()).toHaveText('05');
   await c.getByRole('button', { name: 'Новый старт', exact: true }).click();
   const d = page.getByRole('dialog');
   await d.getByRole('button', { name: 'Отмена', exact: true }).click();
   await expect(timer.locator('strong').first()).toHaveText('03');
+  expect(await snapshot()).toBe(original);
   await c.getByRole('button', { name: 'Новый старт', exact: true }).click();
   await d.getByRole('button', { name: 'Подтвердить новый старт' }).click();
   await expect(timer.locator('strong')).toHaveText(['00', '00', '00', '00']);
@@ -129,6 +134,14 @@ test('quit timer ticks from persisted start; restart requires confirmation and p
   await expect(
     c.getByRole('button', { name: 'История', exact: true }),
   ).toBeFocused();
+  const committed = await snapshot();
+  await page.clock.setFixedTime(new Date('2026-12-22T12:00:04Z'));
+  const button = c.getByRole('button', { name: 'Новый старт', exact: true });
+  await expect(button).toBeDisabled();
+  await expect(c.getByText(/Проверьте системное время/)).toBeVisible();
+  await page.clock.setFixedTime(new Date('2026-12-22T12:00:06Z'));
+  await expect(button).toBeEnabled();
+  expect(await snapshot()).toBe(committed);
 });
 for (const theme of ['dark', 'light'])
   test(`${theme}: habits and custom forms fit both desktop and narrow screens, filters and deletion work`, async ({
