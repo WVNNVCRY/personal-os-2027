@@ -1,5 +1,6 @@
 import { test, expect } from './fixtures';
 import {
+  readFinanceSnapshot,
   choose,
   fill,
   reveal,
@@ -242,10 +243,59 @@ test('refresh revalues balances but preserves old expenses and description-only 
   );
   await fill(page, operation.getByLabel('Описание'), 'Historical FX expense');
   await fill(page, operation.getByLabel('Сумма', { exact: true }), '10');
+  // The provider values the balance. Explicitly confirm the operation's own rate.
+  const date = await operation.getByLabel('Дата', { exact: true }).inputValue();
+  await operation
+    .getByRole('button', { name: 'Проверить пересчёт', exact: true })
+    .click();
+  const side = operation.locator('[data-valuation]');
+  await expect(side.locator('legend')).toContainText(date);
+  await side.getByLabel('RUB за 1 USD').fill('100');
+  await side.getByLabel('RUB за 1 EUR').fill('125');
+  const consent = side.getByRole('checkbox', {
+    name: /Подтверждаю.*ручной ввод/,
+  });
+  await expect(consent).not.toBeChecked();
+  await expect(side).toContainText('12,50 USD');
+  await consent.check();
+  await expect(consent).toBeChecked();
   await operation
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
   await expect(metric(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
+  const readExpense = async () => {
+    const { operations } = await readFinanceSnapshot(page);
+    const expenses = operations.filter((o) => o.type === 'expense');
+    expect(expenses).toHaveLength(1);
+    return expenses[0];
+  };
+  const saved = await readExpense();
+  expect(saved).toMatchObject({
+    title: 'Historical FX expense',
+    date,
+    amount: 1000,
+    rub: 125000,
+    usd: 1250,
+    rateToRub: '125',
+    valuations: {
+      amount: {
+        USD: {
+          source: 'manual-historical',
+          date,
+          value: 1250,
+          rates: { USD: '100', EUR: '125', RUB: '1' },
+          fact: {
+            id: saved.id,
+            side: 'amount',
+            date,
+            currency: 'EUR',
+            amount: 1000,
+            entity: saved.account,
+          },
+        },
+      },
+    },
+  });
   await financeSection(page, 'Настройки финансов');
   version = 1;
   await page.clock.install();
@@ -256,6 +306,7 @@ test('refresh revalues balances but preserves old expenses and description-only 
   await expect(eur(page)).toHaveText('120,00 RUB');
   await expect(metric(page, 'Активы')).toHaveText('10 800,00 ₽');
   await expect(metric(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
+  expect(await readExpense()).toEqual(saved);
   await financeSection(page, 'Журнал');
   const row = page.getByRole('row').filter({
     has: page.getByRole('cell', {
@@ -270,6 +321,8 @@ test('refresh revalues balances but preserves old expenses and description-only 
     .getByRole('button', { name: 'Сохранить операцию', exact: true })
     .click();
   await expect(metric(page, 'Расходы за всё время')).toHaveText('1 250,00 ₽');
+  await expect(edit).toBeHidden();
+  expect(await readExpense()).toEqual({ ...saved, title: 'Updated note' });
   await page.evaluate(() => window.scrollTo(0, 0));
   mkdirSync('.artifacts', { recursive: true });
   await page.screenshot({ path: '.artifacts/rates-rub-dark.png' });

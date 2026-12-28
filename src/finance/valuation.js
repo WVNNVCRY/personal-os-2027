@@ -1,5 +1,5 @@
 import { operationCurrency, valuationAmount, validDate } from './core.js';
-import { convertMinor } from './rates.js';
+import { convertMinor } from './divide.js';
 
 export function factSides(state, o) {
   const account = (id) => state.accounts.find((a) => a.id === id)?.currency;
@@ -52,6 +52,7 @@ export function priceFact(fact, quote) {
     value: convertMinor(fact.amount, fact.currency, 'USD', rates),
     source: quote.source,
     date: quote.date,
+    asOf: quote.asOf ?? null,
     fetchedAt: quote.fetchedAt ?? null,
     rates,
   };

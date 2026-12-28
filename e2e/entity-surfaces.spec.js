@@ -190,8 +190,12 @@ for (const theme of ['dark', 'light'])
     ).toHaveText('••••••');
     await fill(p, d.getByLabel('Сумма', { exact: true }), '2');
     await d.getByRole('button', { name: 'Проверить пересчёт' }).click();
-    await expect(d.getByRole('status')).not.toContainText('985,00');
-    await expect(d.getByRole('status')).toContainText('••••••');
+    await expect(
+      d.getByRole('status', { name: 'Результат пересчёта', exact: true }),
+    ).not.toContainText('985,00');
+    await expect(
+      d.getByRole('status', { name: 'Результат пересчёта', exact: true }),
+    ).toContainText('••••••');
     await close(p);
     await p.evaluate(async () => {
       await navigator.serviceWorker.ready;

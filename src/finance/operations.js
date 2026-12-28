@@ -1,3 +1,4 @@
+import { confirmHistory } from './confirmation.js';
 import {
   add,
   revise,
@@ -88,9 +89,28 @@ export function saveOperation(state, fields, operationId, expected) {
       o[key] = minor(fields[key]);
     o.obligation = fields.obligation ?? previous?.obligation ?? '';
   }
-  if (previous?.type === 'adjustment' && o.type !== 'adjustment')
-    return replaceAdjustment(state, previous.id, o);
-  return previous ? revise(state, previous.id, o) : add(state, o);
+  const quotes = fields.confirmations ?? [];
+  if (!previous && quotes.length) {
+    o.id = quotes[0].fact.id;
+    if (!o.id || state.operations.some((row) => row.id === o.id))
+      throw Error('Операция уже существует');
+  }
+  // The R20 editor supplies confirmations even when the selection is empty.
+  // Never use closing quotes to fill a missing historical RUB side.
+  const basis = fields.confirmations
+    ? { ...state, version: 4, rates: { RUB: '1' } }
+    : state;
+  const draft =
+    previous?.type === 'adjustment' && o.type !== 'adjustment'
+      ? replaceAdjustment(basis, previous.id, o)
+      : previous
+        ? revise(basis, previous.id, o)
+        : add(basis, o);
+  const next = { ...draft, rates: state.rates };
+  if (!quotes.length) return next;
+  if (quotes.some((q) => q.fact.id !== (previous?.id ?? o.id)))
+    throw Error('Проверьте операцию');
+  return confirmHistory(next, quotes);
 }
 export function deleteOperation(state, operationId, expected) {
   checkOperation(state, operationId, expected);

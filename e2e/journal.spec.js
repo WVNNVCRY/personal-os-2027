@@ -281,7 +281,9 @@ test('operation preview is read-only, nested help preserves editing fields and c
     'Карта · RUB',
   );
   await f.getByRole('button', { name: 'Проверить пересчёт' }).click();
-  await expect(f.getByRole('status')).toContainText('990,00');
+  await expect(
+    f.getByRole('status', { name: 'Результат пересчёта', exact: true }),
+  ).toContainText('990,00');
   await expect(stat(page, 'Активы')).toHaveText('1 000,00 ₽');
   await expect(row(page, 'Черновик')).toHaveCount(0);
   await f

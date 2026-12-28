@@ -21,3 +21,27 @@ export function divideDecimal(numerator, denominator = '1') {
     .replace(/0+$/, '');
   return String(whole) + (fraction ? '.' + fraction : '');
 }
+
+export function currencyRate(value) {
+  const rate = decimal(value);
+  if (rate.scale > 100000000n) throw RangeError('Точность курса — до 8 знаков');
+  return rate;
+}
+
+// q is RUB per unit. Never round an intermediate amount in RUB.
+export function convertMinor(amount, from, to, rates) {
+  if (!Number.isSafeInteger(amount)) throw RangeError('Invalid minor units');
+  if (amount === 0 || from === to) return amount || 0;
+  function quote(code) {
+    if (code === 'RUB') return decimal('1');
+    return currencyRate(rates?.[code]);
+  }
+  const a = quote(from),
+    b = quote(to);
+  const divisor = b.number * a.scale;
+  const magnitude =
+    (BigInt(Math.abs(amount)) * a.number * b.scale + divisor / 2n) / divisor;
+  const result = Number(amount < 0 ? -magnitude : magnitude);
+  if (!Number.isSafeInteger(result)) throw RangeError('Conversion overflow');
+  return result;
+}
